@@ -1442,6 +1442,8 @@
       quantizeGrid: engine.quantizeGrid,
       quantizeStrength: engine.quantizeStrength,
       rootMidi: engine.rootMidi,
+      lowOctave: engine.lowOctave,
+      highOctave: engine.highOctave,
       scaleName: engine.scaleName,
       pitchMode: engine.pitchMode,
       useLogScale: engine.useLogScale,
@@ -1524,9 +1526,14 @@
 
     engine.rootMidi = p.rootMidi || 36;
     rootSelect.value = String(engine.rootMidi);
+    engine.setPitchRange(
+      p.lowOctave !== undefined ? p.lowOctave : 2,
+      p.highOctave !== undefined ? p.highOctave : 5.5
+    );
+    syncPitchRangeSelects();
     engine.scaleName = p.scaleName || 'Natural Minor';
     scaleSelect.value = engine.scaleName;
-    audio.setMusicalKey(engine.rootMidi, engine.scaleName);
+    audio.setMusicalKey(engine.getBottomMidi(), engine.scaleName);
 
     if (p.pitchMode !== undefined) {
       engine.pitchMode = p.pitchMode;
@@ -2013,6 +2020,7 @@
       refreshAllModUI();
     }
 
+    syncPitchRangeSelects();
     syncNodeInspector();
     renderOrbMidiGrid();
     const labelMap = { full: 'Cosmic Roll', motion: 'Motion Rolled', sound: 'Sound & FX Rolled', mod: 'Mod Routes Rolled' };
@@ -2126,15 +2134,68 @@
   rootSelect.addEventListener('change', () => {
     engine.rootMidi = parseInt(rootSelect.value, 10);
     engine.rebuildOrbVoicing();
-    if (engine.harmony && engine.harmony.enabled) {
-      const c = engine.harmony.getActiveChord(engine.rootMidi, engine.scaleName);
-      audio.setMusicalKey(c.chordRootMidi, c.scaleName);
-    } else {
-      audio.setMusicalKey(engine.rootMidi, engine.scaleName);
-    }
+    syncPitchRangeSelects();
+    syncAudioKeyToHarmony();
     renderOrbMidiGrid();
     renderHarmonyLane();
   });
+
+  // Axis Pitch Range Selectors (Bottom Octave 1..6 -> Top Octave 2..8, showing live key-matched note names!)
+  const rangeLowOct = document.getElementById('rangeLowOct');
+  const rangeHighOct = document.getElementById('rangeHighOct');
+
+  function syncPitchRangeSelects() {
+    const noteName = window.PolyAudio.NOTE_NAMES[((engine.rootMidi % 12) + 12) % 12] || 'C';
+    if (rangeLowOct) {
+      rangeLowOct.innerHTML = [1, 2, 3, 4, 5, 6].map(oct =>
+        `<option value="${oct}" ${engine.lowOctave === oct ? 'selected' : ''}>${noteName}${oct}</option>`
+      ).join('');
+    }
+    if (rangeHighOct) {
+      const highChoices = [2, 3, 4, 5, 5.5, 6, 7, 8];
+      rangeHighOct.innerHTML = highChoices.map(oct => {
+        let lbl;
+        if (oct === 5.5) {
+          const mid = Math.min(114, (2 + 1) * 12 + (((engine.rootMidi % 12) + 12) % 12) + 42);
+          lbl = `${window.PolyAudio.midiToName(mid)} (Def)`;
+        } else {
+          lbl = `${noteName}${oct}`;
+        }
+        return `<option value="${oct}" ${Math.abs(engine.highOctave - oct) < 0.01 ? 'selected' : ''}>${lbl}</option>`;
+      }).join('');
+    }
+  }
+
+  if (rangeLowOct) {
+    rangeLowOct.addEventListener('change', () => {
+      const lo = parseFloat(rangeLowOct.value) || 2;
+      let hi = engine.highOctave;
+      if (hi - lo < 1.0) hi = Math.min(8, Math.ceil(lo + 1));
+      engine.setPitchRange(lo, hi);
+      syncPitchRangeSelects();
+      syncAudioKeyToHarmony();
+      renderOrbMidiGrid();
+      renderHarmonyLane();
+      const topLbl = rangeHighOct ? rangeHighOct.options[rangeHighOct.selectedIndex]?.textContent : '';
+      const botLbl = rangeLowOct.options[rangeLowOct.selectedIndex]?.textContent || '';
+      showToast(`Axis Range: ${botLbl} → ${topLbl}`);
+    });
+  }
+  if (rangeHighOct) {
+    rangeHighOct.addEventListener('change', () => {
+      const hi = parseFloat(rangeHighOct.value) || 5.5;
+      let lo = engine.lowOctave;
+      if (hi - lo < 1.0) lo = Math.max(1, Math.floor(hi - 1));
+      engine.setPitchRange(lo, hi);
+      syncPitchRangeSelects();
+      syncAudioKeyToHarmony();
+      renderOrbMidiGrid();
+      renderHarmonyLane();
+      const topLbl = rangeHighOct.options[rangeHighOct.selectedIndex]?.textContent || '';
+      const botLbl = rangeLowOct ? rangeLowOct.options[rangeLowOct.selectedIndex]?.textContent : '';
+      showToast(`Axis Range: ${botLbl} → ${topLbl}`);
+    });
+  }
 
   // =========================================================================
   // Evolving Harmonic Progression Lane Controls & Live Sync (Tab 3: HARMONY)
@@ -2151,19 +2212,21 @@
 
   function syncAudioKeyToHarmony() {
     if (!engine.harmony) return;
+    const bottomMidi = engine.getBottomMidi();
     if (engine.harmony.enabled) {
-      const c = engine.harmony.getActiveChord(engine.rootMidi, engine.scaleName);
+      const c = engine.harmony.getActiveChord(bottomMidi, engine.scaleName);
       audio.setMusicalKey(c.chordRootMidi, c.scaleName);
     } else {
-      audio.setMusicalKey(engine.rootMidi, engine.scaleName);
+      audio.setMusicalKey(bottomMidi, engine.scaleName);
     }
   }
 
   function renderHarmonyLane() {
     if (!engine.harmony || !harmonyChordCards) return;
     const h = engine.harmony;
+    const bottomMidi = engine.getBottomMidi();
     h.setScaleContext(engine.scaleName);
-    const active = h.getActiveChord(engine.rootMidi, engine.scaleName);
+    const active = h.getActiveChord(bottomMidi, engine.scaleName);
 
     if (harmonyTabTag) {
       harmonyTabTag.textContent = h.enabled ? active.label.toUpperCase() : 'FIXED';
@@ -2177,7 +2240,7 @@
     harmonyProgBarEls = [];
 
     for (let i = 0; i < h.steps.length; i++) {
-      const info = h.getStepChordInfo(i, engine.rootMidi);
+      const info = h.getStepChordInfo(i, bottomMidi);
       const isAct = h.enabled && i === h.currentStepIdx;
       const card = document.createElement('div');
       card.className = `chord-card ${isAct ? 'active' : ''} ${h.enabled ? '' : 'disabled-lane'} ${info.evolved ? 'evolved' : ''}`;
@@ -2295,7 +2358,7 @@
       chip.className = 'orb-ch-chip';
       const shift = orb.noteShiftDeg || 0;
       const shiftedDeg = Math.max(0, (orb.baseScaleDegree || 0) + shift);
-      const effMidi = window.PolyAudio.scaleDegreeToMidi(engine.rootMidi, engine.scaleName, shiftedDeg);
+      const effMidi = window.PolyAudio.scaleDegreeToMidi(engine.getBottomMidi(), engine.scaleName, shiftedDeg);
       const noteName = window.PolyAudio.midiToName(effMidi);
       const shiftStr = shift === 0 ? '±0' : (shift > 0 ? `+${shift}` : `${shift}`);
 
@@ -3431,6 +3494,7 @@
   });
 
   refreshAllModUI();
+  syncPitchRangeSelects();
   syncNodeInspector();
   syncHarmonyControls();
   renderOrbMidiGrid();

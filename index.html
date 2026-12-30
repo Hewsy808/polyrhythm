@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Polyrhythm — Kinetic Generative Instrument</title>
-  <link rel="stylesheet" href="styles.css?v=30" />
+  <link rel="stylesheet" href="styles.css?v=31" />
 </head>
 <body>
   <!-- Shared 3D Matte-Anodized Knob Gradients & Grounded Drop Shadow -->
@@ -105,7 +105,7 @@
         <select id="rootSelect"></select>
         <select id="scaleSelect"></select>
         <button id="btnTrueScale" class="pill-btn active" style="padding:4px 9px;font-size:11px" data-help="True Scale Mode (Bar Keyboard): Flips Polyrhythm so the glowing Center Axis itself acts as a full quantized musical keyboard — amazing with Gravity Slingshot, Binary Star, and Attractors/Repellers!">True Scale: ON</button>
-        <button id="btnLogScale" class="pill-btn active" style="padding:4px 9px;font-size:11px" data-help="Faint Log Scale: Toggles the logarithmic pitch weighting and faint logarithmic ruler ticks along the Center Axis. Turn off for a clean bar & linear note spacing.">Log Scale</button>
+        <button id="btnLogScale" class="pill-btn" style="padding:4px 9px;font-size:11px" data-help="Faint Log Scale: Toggles logarithmic pitch weighting & axis ticks (Linear unselected by default; turn ON for wide bass spacing).">Linear</button>
       </div>
 
       <div class="spacer"></div>
@@ -239,6 +239,17 @@
             </div>
           </div>
           <div id="knobsNode" class="knob-row"></div>
+          <div class="node-range-box" data-help="Axis Pitch Range (Bottom → Top Note): Expand or compress the full register spanned by the Center Axis (e.g. deep D1 → D7/D8, or tight shimmering D3 → D5!).">
+            <span class="hud-lbl" style="font-size:8.5px;color:#7dd3fc">Axis Range</span>
+            <div class="node-range-row">
+              <span class="node-range-tag">Top</span>
+              <select id="rangeHighOct" style="width:66px;padding:2px 5px;font-size:10px"></select>
+            </div>
+            <div class="node-range-row">
+              <span class="node-range-tag">Bot</span>
+              <select id="rangeLowOct" style="width:66px;padding:2px 5px;font-size:10px"></select>
+            </div>
+          </div>
           <div class="hud-group" id="nodeMidiGroup" style="flex-direction:column;align-items:center;gap:4px" data-help="MIDI Output Channel (1–16): Routes this shape's generated notes to a dedicated MIDI channel in your DAW.">
             <span class="hud-lbl">MIDI Ch</span>
             <input id="shapeMidiCh" type="number" min="1" max="16" value="1" style="width:48px" />
@@ -449,14 +460,14 @@
     <div id="toast" class="toast"></div>
   </div>
 
-  <script src="audio.js?v=30"></script>
-  <script src="harmony.js?v=30"></script>
-  <script src="engine.js?v=30"></script>
-  <script src="modulators.js?v=30"></script>
-  <script src="knobs.js?v=30"></script>
-  <script src="presets.js?v=30"></script>
-  <script src="fractal.js?v=30"></script>
-  <script src="dock_art.js?v=30"></script>
-  <script src="ui.js?v=30"></script>
+  <script src="audio.js?v=31"></script>
+  <script src="harmony.js?v=31"></script>
+  <script src="engine.js?v=31"></script>
+  <script src="modulators.js?v=31"></script>
+  <script src="knobs.js?v=31"></script>
+  <script src="presets.js?v=31"></script>
+  <script src="fractal.js?v=31"></script>
+  <script src="dock_art.js?v=31"></script>
+  <script src="ui.js?v=31"></script>
 </body>
 </html>

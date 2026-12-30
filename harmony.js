@@ -319,9 +319,11 @@
     getStepChordInfo(idx, baseRootMidi) {
       const step = this.steps[idx] || this.steps[0];
       const v = CHORD_VOICINGS[step.voicing] || CHORD_VOICINGS.maj9;
-      const chordPc = (((baseRootMidi - 36) + step.offset) % 12 + 12) % 12;
-      // Keep chord bass root warmly in octave 2 (C2=36 .. B2=47)
-      const chordRootMidi = 36 + chordPc;
+      const basePc = ((baseRootMidi % 12) + 12) % 12;
+      const baseOctStart = Math.floor(baseRootMidi / 12) * 12;
+      const chordPc = (basePc + step.offset) % 12;
+      // Preserve the user's chosen Bottom Octave (e.g. D1, C2, D3...) cleanly!
+      const chordRootMidi = Math.max(24, Math.min(96, baseOctStart + chordPc));
       const label = NOTE_NAMES[chordPc] + v.suffix;
       return {
         idx,
@@ -509,7 +511,7 @@
           }
         }
       }
-      return bestMidi;
+      return Math.max(24, Math.min(114, bestMidi));
     }
 
     serialize() {

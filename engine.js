@@ -113,11 +113,13 @@
       this.macroBars = 32;
       this.quantizeGrid = '1/128';
       this.quantizeStrength = 1.0;
-      this.rootMidi = 36; // C2 — warm bass anchor at the bottom pendulum!
+      this.rootMidi = 36; // C2 — pitch class anchor (36..47)
+      this.lowOctave = 2;    // Bottom note octave (1..6 -> e.g. D1..D6)
+      this.highOctave = 5.5; // Top note octave (2..8 -> default 5.5 = 3.5-oct span C2..F#5)
       this.scaleName = 'Natural Minor';
-      this.octaveSpan = 3.5; // Bottom (C2) -> Top (~F5/G5)
+      this.octaveSpan = 3.5; // Kept synced with (highOctave - lowOctave)
       this.pitchMode = 'bar'; // Default ON: 'bar' (True Scale bar keyboard) | 'orb' (each orb owns its note)
-      this.useLogScale = true; // Toggleable faint logarithmic scale ticks & weighting!
+      this.useLogScale = false; // Default unselected (Linear); toggle ON for faint logarithmic scale weighting!
       this.tonalTilt = 0.0; // Bipolar register tilt: -1 (Bass Weight / tame highs) .. 0 (Balanced) .. +1 (Top Note Prominence)
       this.breath = 0.0;    // Musical Sparsity / Rest Probability (0..0.85, bass stays grounded while highs breathe!)
       this.sustain = 0.0;   // Register-Aware Articulation (-1 = Crisp Pluck, 0 = Natural, +1 = Lush Bass/Mid Pedal)
@@ -355,10 +357,40 @@
      *   - Harmony 85–95%: Pure 7th chord tones (1, 3, 5, 7)
      *   - Harmony 96–100%: Pure triad pillars (1, 3, 5)
      */
+    /**
+     * Exact MIDI note at the bottom of the Center Axis (Root pitch class at `lowOctave`),
+     * and effective octave span (`highOctave - lowOctave`, clamped >= 1.0).
+     */
+    getBottomMidi() {
+      const rootPc = ((this.rootMidi % 12) + 12) % 12;
+      const oct = Math.max(1, Math.min(6, Math.round(this.lowOctave || 2)));
+      return Math.max(24, Math.min(84, (oct + 1) * 12 + rootPc));
+    }
+
+    getEffectiveSpan() {
+      const low = Math.max(1, Math.min(6, this.lowOctave || 2));
+      const high = Math.max(low + 1, Math.min(8, this.highOctave || 5.5));
+      this.octaveSpan = high - low;
+      return this.octaveSpan;
+    }
+
+    setPitchRange(lowOct, highOct) {
+      let lo = Math.max(1, Math.min(6, Number(lowOct) || 2));
+      let hi = Math.max(2, Math.min(8, Number(highOct) || 5.5));
+      if (hi - lo < 1.0) {
+        hi = Math.min(8, lo + 1.0);
+        if (hi - lo < 1.0) lo = Math.max(1, hi - 1.0);
+      }
+      this.lowOctave = lo;
+      this.highOctave = hi;
+      this.octaveSpan = hi - lo;
+      this.rebuildOrbVoicing();
+    }
+
     getTrueScaleDegrees() {
       const intervals = global.PolyAudio.SCALES[this.scaleName] || global.PolyAudio.SCALES['Natural Minor'];
       const scaleLen = intervals.length;
-      const totalDegrees = Math.round(this.octaveSpan * scaleLen);
+      const totalDegrees = Math.round(this.getEffectiveSpan() * scaleLen);
       const w = Math.max(0, Math.min(1, this.consonanceWeight));
 
       let minCons = 0.0;
@@ -421,7 +453,8 @@
 
       const intervals = global.PolyAudio.SCALES[this.scaleName] || global.PolyAudio.SCALES['Natural Minor'];
       const scaleLen = intervals.length;
-      const totalDegrees = Math.round(this.octaveSpan * scaleLen);
+      const bottomMidi = this.getBottomMidi();
+      const totalDegrees = Math.round(this.getEffectiveSpan() * scaleLen);
 
       const w = Math.max(0, Math.min(1, this.consonanceWeight));
 
@@ -437,10 +470,10 @@
         const idealDeg = curveFrac * totalDegrees;
 
         if (i === N - 1) {
-          // Bottom-most orb ALWAYS anchors on exact Root (C2)
+          // Bottom-most orb ALWAYS anchors on exact bottom note (e.g. C2, D1, D3)
           orb.baseScaleDegree = 0;
           prevDeg = 0;
-          prevMidi = global.PolyAudio.scaleDegreeToMidi(this.rootMidi, this.scaleName, 0);
+          prevMidi = global.PolyAudio.scaleDegreeToMidi(bottomMidi, this.scaleName, 0);
           orb.baseMidi = prevMidi;
           continue;
         }
@@ -450,7 +483,7 @@
           const rawDeg = Math.max(prevDeg + 1, Math.round(idealDeg));
           orb.baseScaleDegree = rawDeg;
           prevDeg = rawDeg;
-          prevMidi = global.PolyAudio.scaleDegreeToMidi(this.rootMidi, this.scaleName, rawDeg);
+          prevMidi = global.PolyAudio.scaleDegreeToMidi(bottomMidi, this.scaleName, rawDeg);
           orb.baseMidi = prevMidi;
           continue;
         }
@@ -494,11 +527,11 @@
 
         orb.baseScaleDegree = bestDeg;
         prevDeg = bestDeg;
-        prevMidi = global.PolyAudio.scaleDegreeToMidi(this.rootMidi, this.scaleName, bestDeg);
+        prevMidi = global.PolyAudio.scaleDegreeToMidi(bottomMidi, this.scaleName, bestDeg);
         orb.baseMidi = prevMidi;
       }
       if (N > 0) {
-        this.orbs[N - 1].baseMidi = global.PolyAudio.scaleDegreeToMidi(this.rootMidi, this.scaleName, 0);
+        this.orbs[N - 1].baseMidi = global.PolyAudio.scaleDegreeToMidi(bottomMidi, this.scaleName, 0);
       }
     }
 
@@ -814,7 +847,7 @@
       const startBeatPos = this.beatPos;
       const totalDeltaBeats = dtSec * beatsPerSec;
       if (this.harmony && this.harmony.enabled) {
-        this.harmony.update(this.beatPos, this.rootMidi, this.scaleName);
+        this.harmony.update(this.beatPos, this.getBottomMidi(), this.scaleName);
       }
       const subSteps = Math.max(2, Math.ceil(totalDeltaBeats / 0.008));
       const stepBeats = totalDeltaBeats / subSteps;
@@ -1004,21 +1037,23 @@
               // Apply per-orb automatable Note Shift + occasional Harmonic Drift
               scaleDegree = Math.max(0, scaleDegree + (orb.noteShiftDeg || 0) + orb.harmonicOffsetDeg);
 
+              const bottomMidi = this.getBottomMidi();
+              const spanSemis = Math.max(12, this.getEffectiveSpan() * 12);
               let midiNote = global.PolyAudio.scaleDegreeToMidi(
-                this.rootMidi + shape.pitchOffset,
+                bottomMidi + shape.pitchOffset,
                 this.scaleName,
                 scaleDegree
               );
 
               // Evolving Harmonic Progression + Smooth Common-Tone Voice Leading!
               if (this.harmony && this.harmony.enabled) {
-                const activeChord = this.harmony.getActiveChord(this.rootMidi, this.scaleName);
+                const activeChord = this.harmony.getActiveChord(bottomMidi, this.scaleName);
                 const shiftedMidi = global.PolyAudio.scaleDegreeToMidi(
                   activeChord.chordRootMidi + shape.pitchOffset,
                   activeChord.scaleName,
                   scaleDegree
                 );
-                const spatialNorm = Math.max(0, Math.min(1, (midiNote - (this.rootMidi + shape.pitchOffset)) / (this.octaveSpan * 12)));
+                const spatialNorm = Math.max(0, Math.min(1, (midiNote - (bottomMidi + shape.pitchOffset)) / spanSemis));
                 if (this.harmony.voiceLead < 0.08) {
                   midiNote = shiftedMidi;
                 } else {
@@ -1026,13 +1061,16 @@
                     midiNote * this.harmony.voiceLead + shiftedMidi * (1 - this.harmony.voiceLead)
                   );
                   midiNote = this.harmony.quantizeMidiToActiveChord(
-                    desiredMidi, spatialNorm, this.rootMidi, shape.pitchOffset
+                    desiredMidi, spatialNorm, bottomMidi, shape.pitchOffset
                   );
                 }
               }
 
-              // Register height normalized 0.0 (deep bass) .. 1.0 (highest top notes)
-              const pitchNorm = Math.max(0, Math.min(1, (midiNote - this.rootMidi) / (this.octaveSpan * 12)));
+              // Clamp safely to musical piano/synth range (C1=24 .. F#8=114)
+              midiNote = Math.max(24, Math.min(114, midiNote));
+
+              // Register height normalized 0.0 (bottom note) .. 1.0 (top note)
+              const pitchNorm = Math.max(0, Math.min(1, (midiNote - bottomMidi) / spanSemis));
 
               // Musical Breath (Sparsity / Rest Probability):
               // Bass stays grounding (35% of breath), dense upper crossings breathe gracefully (100% of breath)!
