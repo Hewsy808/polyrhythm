@@ -138,11 +138,13 @@
           color: '#34d399',
           enabled: true,
           syncMode: 'HOST',
-          divIndex: 4,        // '1/2'
-          rateHz: 0.35,
-          dist: 'brownian',   // 'uniform' | 'gaussian' | 'brownian'
+          divIndex: 7,        // '1/4'
+          rateHz: 0.65,
+          dist: 'brownian',   // 'brownian' | 'gaussian' | 'uniform' | 'binary'
+          swingOn: false,
+          swing: 0.50,        // 0..0.75 (0 = straight, 0.50 = jazzy swing, 0.67 = triplet swing)
           bipolar: true,
-          slew: 0.72,         // 0 = crisp S&H steps, 1 = silky ambient glide!
+          slew: 0.30,         // 0 = crisp instant S&H steps, 1 = slow silky ambient glide!
           phase: 0,
           lastStep: -1,
           targetVal: 0,
@@ -158,11 +160,13 @@
           color: '#f472b6',
           enabled: true,
           syncMode: 'FREE',
-          divIndex: 2,        // '1 Bar'
-          rateHz: 0.22,
-          dist: 'gaussian',
+          divIndex: 4,        // '1/2'
+          rateHz: 0.38,
+          dist: 'uniform',
+          swingOn: false,
+          swing: 0.55,
           bipolar: true,
-          slew: 0.80,
+          slew: 0.45,
           phase: 0,
           lastStep: -1,
           targetVal: 0,
@@ -273,17 +277,24 @@
 
     _sampleDist(s) {
       if (s.dist === 'uniform') {
+        // Wide full-range modular Sample & Hold jumps (-1 .. +1)
         return Math.random() * 2 - 1;
       }
+      if (s.dist === 'binary') {
+        // Crisp rhythmic coin-flip between high (+1) and low (-1)
+        return Math.random() < 0.5 ? 1.0 : -1.0;
+      }
       if (s.dist === 'brownian') {
-        const step = gaussianRand() * 0.55;
+        // Connected Drunk Walk: gentle continuous steps that wander without abrupt leaps
+        const step = (Math.random() * 2 - 1) * 0.42;
         let next = (s.targetVal || 0) + step;
         if (next > 1) next = 2 - next;
         if (next < -1) next = -2 - next;
         return Math.max(-1, Math.min(1, next));
       }
-      // Gaussian
-      return Math.max(-1, Math.min(1, gaussianRand()));
+      // Gaussian (Center-Weighted): clusters smoothly around 0 with rare expressive peaks
+      const g = ((Math.random() + Math.random() + Math.random() + Math.random()) / 2) - 1.0;
+      return Math.max(-1, Math.min(1, g * 1.15));
     }
 
     _evalLfoWave(s, p) {
@@ -332,13 +343,32 @@
         } else if (s.kind === 'rnd') {
           const cps = this._cyclesPerSec(s, bpm, playing);
           s.phase += dtSec * cps;
-          const stepNum = Math.floor(s.phase);
+
+          // Musical Swing timing for Randomizers!
+          // Straight (swingOn=false): triggers at 0, 1, 2, 3...
+          // Swung (swingOn=true): pairs of steps [2k, 2k + 1 + swing*0.5] give authentic triplet/dotted groove!
+          let stepNum;
+          if (s.swingOn && (s.swing || 0) > 0.01) {
+            const pairIdx = Math.floor(s.phase * 0.5);
+            const inPair = s.phase - pairIdx * 2;
+            const oddThresh = 1.0 + Math.max(0, Math.min(0.75, s.swing)) * 0.52;
+            stepNum = pairIdx * 2 + (inPair >= oddThresh ? 1 : 0);
+          } else {
+            stepNum = Math.floor(s.phase);
+          }
+
           if (stepNum !== s.lastStep) {
             s.lastStep = stepNum;
             s.targetVal = this._sampleDist(s);
           }
-          const tau = 0.006 + Math.pow(s.slew, 1.8) * 1.45;
-          s.curVal += (s.targetVal - s.curVal) * (1 - Math.exp(-dtSec / tau));
+
+          // Slew (Smooth): 0% = instant crisp stepped S&H; 1..100% = smooth exponential glide!
+          if ((s.slew || 0) <= 0.015) {
+            s.curVal = s.targetVal;
+          } else {
+            const tau = 0.012 + Math.pow(s.slew, 2.0) * 1.65;
+            s.curVal += (s.targetVal - s.curVal) * (1 - Math.exp(-dtSec / tau));
+          }
           s.value = s.bipolar ? s.curVal : (s.curVal * 0.5 + 0.5);
         } else if (s.kind === 'density') {
           const relTau = Math.max(0.18, 2.8 - (s.rateHz || 0.55) * 0.62);
@@ -393,6 +423,8 @@
           rateHz: s.rateHz,
           wave: s.wave,
           dist: s.dist,
+          swingOn: !!s.swingOn,
+          swing: s.swing !== undefined ? s.swing : 0.5,
           bipolar: s.bipolar,
           phaseDeg: s.phaseDeg,
           slew: s.slew,
@@ -414,6 +446,8 @@
           if (sd.rateHz !== undefined) s.rateHz = sd.rateHz;
           if (sd.wave !== undefined) s.wave = sd.wave;
           if (sd.dist !== undefined) s.dist = sd.dist;
+          if (sd.swingOn !== undefined) s.swingOn = !!sd.swingOn;
+          if (sd.swing !== undefined) s.swing = Math.max(0, Math.min(0.75, sd.swing));
           if (sd.bipolar !== undefined) s.bipolar = !!sd.bipolar;
           if (sd.phaseDeg !== undefined) s.phaseDeg = sd.phaseDeg;
           if (sd.slew !== undefined) s.slew = sd.slew;

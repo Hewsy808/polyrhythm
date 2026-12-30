@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Polyrhythm — Kinetic Generative Instrument</title>
-  <link rel="stylesheet" href="styles.css?v=29" />
+  <link rel="stylesheet" href="styles.css?v=30" />
 </head>
 <body>
   <!-- Shared 3D Matte-Anodized Knob Gradients & Grounded Drop Shadow -->
@@ -340,7 +340,33 @@
         <!-- TAB 6: CLOUDS GRANULARIZER (Mutable Instruments Clouds Map) -->
         <div class="tab-panel" data-panel="clouds">
           <div class="clouds-meta">
-            <button id="btnCloudsFreeze" class="pill-btn" style="width:100%" data-help="Clouds Freeze: Locks the 4-second live granular recording buffer in infinite shimmering stasis while new Polyrhythm notes play over top!">Freeze Buffer</button>
+            <div class="clouds-auto-box" data-help="Auto-Freeze Randomizer: Randomly catches & holds Clouds buffer moments in shimmering stasis, then releases back to live capture! Set Every (wait range) and Hold (freeze duration).">
+              <div class="clouds-auto-top">
+                <button id="btnCloudsAutoFreeze" class="pill-btn clouds-auto-btn" title="Toggle Auto Random Freeze">Auto ❄</button>
+                <span id="cloudsAutoStatus" class="clouds-auto-status">Manual</span>
+              </div>
+              <div class="clouds-auto-grid">
+                <label class="clouds-auto-field" title="Random Wait interval between catches">
+                  <span>Every</span>
+                  <select id="cloudsAutoWait">
+                    <option value="short">2–6s</option>
+                    <option value="med" selected>5–14s</option>
+                    <option value="long">10–26s</option>
+                    <option value="rare">18–45s</option>
+                  </select>
+                </label>
+                <label class="clouds-auto-field" title="Random Freeze hold duration">
+                  <span>Hold</span>
+                  <select id="cloudsAutoHold">
+                    <option value="brief">1–3s</option>
+                    <option value="med" selected>2–6s</option>
+                    <option value="lush">4–10s</option>
+                    <option value="drift">6–16s</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <button id="btnCloudsFreeze" class="pill-btn" style="width:100%;padding:4px 10px;font-size:11px" data-help="Clouds Freeze: Locks the 4-second live granular recording buffer in infinite shimmering stasis while new Polyrhythm notes play over top!">Freeze Buffer</button>
             <div class="node-meta-row" data-help="Quick Granular Pitch: Instantly jump Clouds' grain pitch to -12 (deep sub cloud), 0 (unison), +7 (fifth), or +12 (celestial octave shimmer).">
               <button class="mode-pill" data-clouds-pitch="-12">-12</button>
               <button class="mode-pill active" data-clouds-pitch="0">0</button>
@@ -423,14 +449,14 @@
     <div id="toast" class="toast"></div>
   </div>
 
-  <script src="audio.js?v=29"></script>
-  <script src="harmony.js?v=29"></script>
-  <script src="engine.js?v=29"></script>
-  <script src="modulators.js?v=29"></script>
-  <script src="knobs.js?v=29"></script>
-  <script src="presets.js?v=29"></script>
-  <script src="fractal.js?v=29"></script>
-  <script src="dock_art.js?v=29"></script>
-  <script src="ui.js?v=29"></script>
+  <script src="audio.js?v=30"></script>
+  <script src="harmony.js?v=30"></script>
+  <script src="engine.js?v=30"></script>
+  <script src="modulators.js?v=30"></script>
+  <script src="knobs.js?v=30"></script>
+  <script src="presets.js?v=30"></script>
+  <script src="fractal.js?v=30"></script>
+  <script src="dock_art.js?v=30"></script>
+  <script src="ui.js?v=30"></script>
 </body>
 </html>

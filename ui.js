@@ -968,6 +968,7 @@
       if (triggeredAny) renderMidiLog();
       updateModLiveVisuals();
       updateHarmonyLiveVisuals();
+      updateCloudsAutoFreeze(rafDt);
       if (dockArt) dockArt.render(rafDt);
 
       const bar = Math.floor(engine.beatPos / 4) + 1;
@@ -1481,6 +1482,7 @@
       pigmentsMod: modEngine.serialize(),
       rings: { ...audio.ringsParams, send: K.rgSend.value, structure: K.rgStructure.value, brightness: K.rgBrightness.value, damping: K.rgDamping.value, position: K.rgPosition.value, feedback: K.rgFeedback.value },
       clouds: { ...audio.cloudsParams, send: K.clSend.value, position: K.clPos.value, size: K.clSize.value, pitch: K.clPitch.value, density: K.clDensity.value, texture: K.clTexture.value, spread: K.clSpread.value, feedback: K.clFeedback.value },
+      cloudsAutoFreeze: { enabled: cloudsAutoFreeze.enabled, waitPreset: cloudsAutoFreeze.waitPreset, holdPreset: cloudsAutoFreeze.holdPreset },
       reverb: { send: K.revSend.value, decay: K.revDecay.value, preDelayMs: K.revPreDelay.value, dampingHz: K.revDamp.value, lowCutHz: K.revLowCut.value, shimmer: K.revShimmer.value },
       delay:  { send: K.delSend.value, mode: audio.delayParams.mode, divL: audio.delayParams.divL, divR: audio.delayParams.divR, feedback: K.delFeedback.value, toneHz: K.delTone.value, mod: K.delMod.value }
     };
@@ -1649,12 +1651,20 @@
       if (p.clouds.spread !== undefined) K.clSpread.setValue(p.clouds.spread, true);
       if (p.clouds.feedback !== undefined) K.clFeedback.setValue(p.clouds.feedback, true);
       if (p.clouds.freeze !== undefined) {
-        audio.setCloudsParam('freeze', !!p.clouds.freeze);
-        if (btnCloudsFreeze) {
-          btnCloudsFreeze.classList.toggle('active', !!p.clouds.freeze);
-          btnCloudsFreeze.textContent = p.clouds.freeze ? 'Frozen ❄' : 'Freeze Buffer';
-        }
+        setCloudsFreezeUI(!!p.clouds.freeze);
       }
+    }
+    if (p.cloudsAutoFreeze) {
+      cloudsAutoFreeze.enabled = !!p.cloudsAutoFreeze.enabled;
+      cloudsAutoFreeze.waitPreset = p.cloudsAutoFreeze.waitPreset || 'med';
+      cloudsAutoFreeze.holdPreset = p.cloudsAutoFreeze.holdPreset || 'med';
+      cloudsAutoFreeze.isHolding = false;
+      cloudsAutoFreeze.timerSec = cloudsAutoFreeze.enabled ? pickAutoFreezeSec('wait') : 0;
+      syncCloudsAutoFreezeUI();
+    } else {
+      cloudsAutoFreeze.enabled = false;
+      cloudsAutoFreeze.isHolding = false;
+      syncCloudsAutoFreezeUI();
     }
 
     // Reverb & Delay params
@@ -2612,64 +2622,133 @@
     const s = modEngine.getSource(selectedModSrcId) || modEngine.sources[0];
     if (!s) return;
 
+    modEditorPane.style.setProperty('--ed-accent', s.color);
+
     const divOpts = window.PolyMod.SYNC_DIVISIONS.map((d, idx) =>
       `<option value="${idx}" ${idx === s.divIndex ? 'selected' : ''}>${d.label}</option>`
     ).join('');
 
+    const srcTabsHtml = modEngine.sources.map(src =>
+      `<button class="mod-mini-tab ${src.id === s.id ? 'active' : ''}" data-ed-src="${src.id}" style="--tab-c:${src.color}" title="Edit ${src.name}">${src.short}</button>`
+    ).join('');
+
     let controlsHtml = '';
     if (s.kind === 'lfo') {
-      const waves = [['sine','Sine'],['tri','Tri'],['saw','Saw'],['ramp','Ramp'],['pulse','Pulse'],['sh','S&H']];
+      const waves = [['sine','Sine'],['tri','Triangle'],['saw','Saw Down'],['ramp','Ramp Up'],['pulse','Pulse'],['sh','Step S&H']];
       const waveOpts = waves.map(([v, l]) => `<option value="${v}" ${s.wave === v ? 'selected' : ''}>${l}</option>`).join('');
+      const rateLabel = s.syncMode === 'FREE' ? `${(s.rateHz || 0.15).toFixed(2)} Hz` : (window.PolyMod.SYNC_DIVISIONS[s.divIndex]?.label || '1 Bar');
       controlsHtml = `
-        <button id="edSyncBtn" class="mod-sync-btn" title="Toggle HOST / INT / FREE">${s.syncMode}</button>
-        <select id="edDivSel" style="display:${s.syncMode === 'FREE' ? 'none' : 'inline-block'};width:64px">${divOpts}</select>
-        <input id="edRateHz" type="range" min="0.02" max="10" step="0.02" value="${s.rateHz}" style="display:${s.syncMode === 'FREE' ? 'inline-block' : 'none'};width:78px;accent-color:${s.color}" title="Free Rate (Hz)" />
-        <select id="edWaveSel" style="width:62px">${waveOpts}</select>
-        <button id="edBipolarBtn" class="mod-sync-btn" title="Toggle Bipolar (-1..+1) vs Unipolar (0..+1)">${s.bipolar ? 'BI' : 'UNI'}</button>
-        <span class="hud-lbl" style="font-size:9px">Smooth</span>
-        <input id="edSlew" type="range" min="0" max="1" step="0.02" value="${s.slew}" style="width:52px;accent-color:${s.color}" />
+        <div class="mod-ctrl-cell" data-help="LFO Clock & Rate: Toggle HOST (BPM-locked while playing), INT (BPM-locked free-running), or FREE (Hz).">
+          <div class="mod-ctrl-lbl"><span>Rate</span><span id="edRateVal" class="mod-ctrl-val">${rateLabel}</span></div>
+          <div class="mod-ctrl-row">
+            <button id="edSyncBtn" class="mod-sync-btn active">${s.syncMode}</button>
+            <select id="edDivSel" style="display:${s.syncMode === 'FREE' ? 'none' : 'inline-block'};width:66px">${divOpts}</select>
+            <input id="edRateHz" type="range" min="0.02" max="10" step="0.02" value="${s.rateHz}" style="display:${s.syncMode === 'FREE' ? 'inline-block' : 'none'};width:78px;accent-color:${s.color}" />
+          </div>
+        </div>
+        <div class="mod-ctrl-cell" data-help="Waveform Shape & Polarity: BI sweeps both sides (-100%..+100%); UNI sweeps one direction (0..+100%).">
+          <div class="mod-ctrl-lbl"><span>Shape</span><span class="mod-ctrl-val">${s.bipolar ? 'Bipolar' : 'Unipolar'}</span></div>
+          <div class="mod-ctrl-row">
+            <select id="edWaveSel" style="width:74px">${waveOpts}</select>
+            <button id="edBipolarBtn" class="mod-sync-btn ${s.bipolar ? 'active' : ''}">${s.bipolar ? 'BI' : 'UNI'}</button>
+          </div>
+        </div>
+        <div class="mod-ctrl-cell" style="flex:1;min-width:94px" data-help="Smooth (Slew): Softens sharp corners of Pulse/Saw/S&H waveforms into gentle organic curves.">
+          <div class="mod-ctrl-lbl"><span>Smooth</span><span id="edSlewVal" class="mod-ctrl-val">${Math.round((s.slew || 0) * 100)}%</span></div>
+          <div class="mod-ctrl-row">
+            <input id="edSlew" type="range" min="0" max="1" step="0.02" value="${s.slew}" style="width:100%;accent-color:${s.color}" />
+          </div>
+        </div>
       `;
     } else if (s.kind === 'rnd') {
-      const dists = [['brownian','Brownian'],['gaussian','Gaussian'],['uniform','Uniform']];
+      const dists = [
+        ['brownian', 'Walk (Brownian)'],
+        ['gaussian', 'Center (Gauss)'],
+        ['uniform',  'Wide (Uniform)'],
+        ['binary',   'Flip (Hi / Lo)']
+      ];
       const distOpts = dists.map(([v, l]) => `<option value="${v}" ${s.dist === v ? 'selected' : ''}>${l}</option>`).join('');
+      const rateLabel = s.syncMode === 'FREE' ? `${(s.rateHz || 0.35).toFixed(2)} Hz` : (window.PolyMod.SYNC_DIVISIONS[s.divIndex]?.label || '1/4');
+      const slewPct = Math.round((s.slew || 0) * 100);
+      const swingPct = Math.round((s.swing || 0.5) * 100);
       controlsHtml = `
-        <button id="edSyncBtn" class="mod-sync-btn" title="Toggle HOST / INT / FREE">${s.syncMode}</button>
-        <select id="edDivSel" style="display:${s.syncMode === 'FREE' ? 'none' : 'inline-block'};width:64px">${divOpts}</select>
-        <input id="edRateHz" type="range" min="0.04" max="8" step="0.02" value="${s.rateHz}" style="display:${s.syncMode === 'FREE' ? 'inline-block' : 'none'};width:72px;accent-color:${s.color}" />
-        <select id="edDistSel" style="width:76px">${distOpts}</select>
-        <span class="hud-lbl" style="font-size:9px">Slew</span>
-        <input id="edSlew" type="range" min="0" max="1" step="0.02" value="${s.slew}" style="width:54px;accent-color:${s.color}" />
-        <button id="edTrigRnd" class="mod-sync-btn" title="Manually trigger a new random step">Trig</button>
+        <div class="mod-ctrl-cell" data-help="Randomizer Rate: How often a new random value triggers. Toggle HOST (BPM-synced), INT, or FREE (Hz).">
+          <div class="mod-ctrl-lbl"><span>Rate</span><span id="edRateVal" class="mod-ctrl-val">${rateLabel}</span></div>
+          <div class="mod-ctrl-row">
+            <button id="edSyncBtn" class="mod-sync-btn active">${s.syncMode}</button>
+            <select id="edDivSel" style="display:${s.syncMode === 'FREE' ? 'none' : 'inline-block'};width:60px">${divOpts}</select>
+            <input id="edRateHz" type="range" min="0.05" max="8" step="0.05" value="${s.rateHz}" style="display:${s.syncMode === 'FREE' ? 'inline-block' : 'none'};width:64px;accent-color:${s.color}" />
+          </div>
+        </div>
+        <div class="mod-ctrl-cell" data-help="Randomizer Swing: Toggle Swing ON to groove odd/even random steps (50% = jazzy swing, 67% = triplet swing) instead of straight rigid intervals!">
+          <div class="mod-ctrl-lbl"><span>Swing</span><span id="edSwingVal" class="mod-ctrl-val">${s.swingOn ? swingPct + '%' : 'Off'}</span></div>
+          <div class="mod-ctrl-row">
+            <button id="edSwingBtn" class="mod-sync-btn ${s.swingOn ? 'active' : ''}" title="Toggle Randomizer Swing ON/OFF">${s.swingOn ? 'ON' : 'OFF'}</button>
+            <input id="edSwingAmt" type="range" min="0.10" max="0.75" step="0.05" value="${s.swing !== undefined ? s.swing : 0.50}" style="width:46px;accent-color:${s.color};opacity:${s.swingOn ? 1 : 0.4}" />
+          </div>
+        </div>
+        <div class="mod-ctrl-cell" data-help="Random Pattern: Walk (gentle connected wandering), Center (stays near middle), Wide (full-range jumps), or Flip (high/low coin flip). Click Trig to step manually!">
+          <div class="mod-ctrl-lbl"><span>Type</span><span class="mod-ctrl-val">${s.bipolar ? 'BI' : 'UNI'}</span></div>
+          <div class="mod-ctrl-row">
+            <select id="edDistSel" style="width:86px">${distOpts}</select>
+            <button id="edBipolarBtn" class="mod-sync-btn ${s.bipolar ? 'active' : ''}" title="Toggle Bipolar (-1..+1) vs Unipolar (0..+1)">${s.bipolar ? 'BI' : 'UNI'}</button>
+            <button id="edTrigRnd" class="mod-sync-btn" title="Trigger a fresh random value right now">Trig</button>
+          </div>
+        </div>
+        <div class="mod-ctrl-cell" style="flex:1;min-width:86px" data-help="Smooth (Slew): Glide time between random values — 0% (Step) snaps instantly like classic modular Sample & Hold; 30-50% rounds gently; 100% glides like slow ambient ocean drift!">
+          <div class="mod-ctrl-lbl"><span>Smooth</span><span id="edSlewVal" class="mod-ctrl-val">${slewPct <= 1 ? 'Step' : slewPct + '%'}</span></div>
+          <div class="mod-ctrl-row">
+            <input id="edSlew" type="range" min="0" max="1" step="0.02" value="${s.slew}" style="width:100%;accent-color:${s.color}" />
+          </div>
+        </div>
       `;
     } else if (s.kind === 'density') {
       controlsHtml = `
-        <span class="hud-lbl" style="font-size:9px">Attack</span>
-        <input id="edSlew" type="range" min="0.05" max="1" step="0.02" value="${s.slew}" style="width:74px;accent-color:${s.color}" />
-        <span class="hud-lbl" style="font-size:9px">Decay</span>
-        <input id="edRateHz" type="range" min="0.1" max="3.5" step="0.05" value="${s.rateHz}" style="width:74px;accent-color:${s.color}" />
-        <button id="edBipolarBtn" class="mod-sync-btn">${s.bipolar ? 'BI' : 'UNI'}</button>
+        <div class="mod-ctrl-cell" style="flex:1" data-help="Density Attack: How quickly the envelope rises when multiple orbs hit the Center Axis.">
+          <div class="mod-ctrl-lbl"><span>Attack</span><span id="edSlewVal" class="mod-ctrl-val">${Math.round((s.slew || 0.5) * 100)}%</span></div>
+          <div class="mod-ctrl-row"><input id="edSlew" type="range" min="0.05" max="1" step="0.02" value="${s.slew}" style="width:100%;accent-color:${s.color}" /></div>
+        </div>
+        <div class="mod-ctrl-cell" style="flex:1" data-help="Density Decay: How quickly the envelope relaxes back down during quiet passages.">
+          <div class="mod-ctrl-lbl"><span>Decay</span><span id="edRateVal" class="mod-ctrl-val">${(s.rateHz || 0.55).toFixed(2)}</span></div>
+          <div class="mod-ctrl-row"><input id="edRateHz" type="range" min="0.1" max="3.5" step="0.05" value="${s.rateHz}" style="width:100%;accent-color:${s.color}" /></div>
+        </div>
+        <div class="mod-ctrl-cell">
+          <div class="mod-ctrl-lbl"><span>Mode</span></div>
+          <div class="mod-ctrl-row"><button id="edBipolarBtn" class="mod-sync-btn ${s.bipolar ? 'active' : ''}">${s.bipolar ? 'BI' : 'UNI'}</button></div>
+        </div>
       `;
     } else {
       controlsHtml = `
-        <span class="hud-lbl" style="font-size:9px;color:${s.color}">Value</span>
-        <input id="modEditorMacroSlider" type="range" min="0" max="1" step="0.01" value="${s.macroVal}" style="flex:1;accent-color:${s.color}" />
-        <span id="edMacroPct" class="mini-val" style="color:${s.color}">${Math.round(s.macroVal * 100)}%</span>
-        <button id="edBipolarBtn" class="mod-sync-btn">${s.bipolar ? 'BI' : 'UNI'}</button>
+        <div class="mod-ctrl-cell" style="flex:1" data-help="Macro 1 Performance Slider: Sweep all knobs routed to MAC 1 together in real time!">
+          <div class="mod-ctrl-lbl"><span style="color:${s.color}">Macro 1 Level</span><span id="edMacroPct" class="mod-ctrl-val" style="color:${s.color}">${Math.round(s.macroVal * 100)}%</span></div>
+          <div class="mod-ctrl-row"><input id="modEditorMacroSlider" type="range" min="0" max="1" step="0.01" value="${s.macroVal}" style="width:100%;accent-color:${s.color}" /></div>
+        </div>
+        <div class="mod-ctrl-cell">
+          <div class="mod-ctrl-lbl"><span>Mode</span></div>
+          <div class="mod-ctrl-row"><button id="edBipolarBtn" class="mod-sync-btn ${s.bipolar ? 'active' : ''}">${s.bipolar ? 'BI' : 'UNI'}</button></div>
+        </div>
       `;
     }
 
     modEditorPane.innerHTML = `
       <div class="mod-editor-top">
-        <button id="edPwrBtn" class="pill-btn ${s.enabled ? 'active' : ''}" style="padding:3px 8px;font-size:10px;border-color:${s.color};color:${s.enabled ? '#fff' : '#64748b'}">${s.enabled ? 'ON' : 'OFF'}</button>
-        <span style="font-weight:800;font-size:11.5px;letter-spacing:0.06em;color:${s.color}">${s.name}</span>
-        <button id="edAssignBtn" class="pill-btn ${armedModSrcId === s.id ? 'active' : ''}" style="padding:3px 8px;font-size:10px;border-color:${s.color}" title="Click to enter Pigments Assign Mode, then drag ANY knob across any tab!">${armedModSrcId === s.id ? 'Assigning...' : 'Assign Knobs'}</button>
-        <canvas id="edBigScope" class="mod-big-scope" width="128" height="26"></canvas>
+        <div class="mod-src-switcher">${srcTabsHtml}</div>
+        <button id="edPwrBtn" class="mod-sync-btn ${s.enabled ? 'active' : ''}" title="Enable / Bypass ${s.name}">${s.enabled ? 'ON' : 'OFF'}</button>
+        <button id="edAssignBtn" class="mod-sync-btn ${armedModSrcId === s.id ? 'active' : ''}" title="Enter Pigments Assign Mode, then drag ANY knob across ANY tab!">${armedModSrcId === s.id ? '● Assigning' : '+ Assign'}</button>
+        <canvas id="edBigScope" class="mod-big-scope" width="114" height="28"></canvas>
       </div>
       <div class="mod-editor-controls">${controlsHtml}</div>
     `;
 
     editorScopeCanvas = modEditorPane.querySelector('#edBigScope');
     editorScopeCtx = editorScopeCanvas ? editorScopeCanvas.getContext('2d') : null;
+
+    modEditorPane.querySelectorAll('[data-ed-src]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedModSrcId = btn.getAttribute('data-ed-src');
+        renderModEditor();
+      });
+    });
 
     modEditorPane.querySelector('#edPwrBtn').addEventListener('click', () => {
       s.enabled = !s.enabled;
@@ -2683,9 +2762,14 @@
     const edSyncBtn = modEditorPane.querySelector('#edSyncBtn');
     const edDivSel = modEditorPane.querySelector('#edDivSel');
     const edRateHz = modEditorPane.querySelector('#edRateHz');
+    const edRateVal = modEditorPane.querySelector('#edRateVal');
     const edWaveSel = modEditorPane.querySelector('#edWaveSel');
     const edDistSel = modEditorPane.querySelector('#edDistSel');
+    const edSwingBtn = modEditorPane.querySelector('#edSwingBtn');
+    const edSwingAmt = modEditorPane.querySelector('#edSwingAmt');
+    const edSwingVal = modEditorPane.querySelector('#edSwingVal');
     const edSlew = modEditorPane.querySelector('#edSlew');
+    const edSlewVal = modEditorPane.querySelector('#edSlewVal');
     const edBipolarBtn = modEditorPane.querySelector('#edBipolarBtn');
     const edTrigRnd = modEditorPane.querySelector('#edTrigRnd');
     const edMacroSlider = modEditorPane.querySelector('#modEditorMacroSlider');
@@ -2697,11 +2781,47 @@
         renderModEditor();
       });
     }
-    if (edDivSel) edDivSel.addEventListener('change', () => { s.divIndex = parseInt(edDivSel.value, 10) || 0; });
-    if (edRateHz) edRateHz.addEventListener('input', () => { s.rateHz = parseFloat(edRateHz.value) || 0.1; });
+    if (edDivSel) {
+      edDivSel.addEventListener('change', () => {
+        s.divIndex = parseInt(edDivSel.value, 10) || 0;
+        if (edRateVal) edRateVal.textContent = window.PolyMod.SYNC_DIVISIONS[s.divIndex]?.label || '';
+      });
+    }
+    if (edRateHz) {
+      edRateHz.addEventListener('input', () => {
+        s.rateHz = parseFloat(edRateHz.value) || 0.1;
+        if (edRateVal) edRateVal.textContent = s.kind === 'density' ? s.rateHz.toFixed(2) : `${s.rateHz.toFixed(2)} Hz`;
+      });
+    }
     if (edWaveSel) edWaveSel.addEventListener('change', () => { s.wave = edWaveSel.value; });
-    if (edDistSel) edDistSel.addEventListener('change', () => { s.dist = edDistSel.value; });
-    if (edSlew) edSlew.addEventListener('input', () => { s.slew = parseFloat(edSlew.value) || 0; });
+    if (edDistSel) {
+      edDistSel.addEventListener('change', () => {
+        s.dist = edDistSel.value;
+        modEngine.triggerRandom(s.id); // Immediately step so user hears/sees the new random pattern!
+      });
+    }
+    if (edSwingBtn) {
+      edSwingBtn.addEventListener('click', () => {
+        s.swingOn = !s.swingOn;
+        renderModEditor();
+      });
+    }
+    if (edSwingAmt) {
+      edSwingAmt.addEventListener('input', () => {
+        s.swing = parseFloat(edSwingAmt.value) || 0.5;
+        if (!s.swingOn) s.swingOn = true;
+        if (edSwingVal) edSwingVal.textContent = `${Math.round(s.swing * 100)}%`;
+        if (edSwingBtn) { edSwingBtn.classList.add('active'); edSwingBtn.textContent = 'ON'; }
+        edSwingAmt.style.opacity = '1';
+      });
+    }
+    if (edSlew) {
+      edSlew.addEventListener('input', () => {
+        s.slew = parseFloat(edSlew.value) || 0;
+        const pct = Math.round(s.slew * 100);
+        if (edSlewVal) edSlewVal.textContent = (s.kind === 'rnd' && pct <= 1) ? 'Step' : `${pct}%`;
+      });
+    }
     if (edBipolarBtn) edBipolarBtn.addEventListener('click', () => { s.bipolar = !s.bipolar; renderModEditor(); });
     if (edTrigRnd) edTrigRnd.addEventListener('click', () => modEngine.triggerRandom(s.id));
     if (edMacroSlider) {
@@ -2713,6 +2833,7 @@
         if (macroStripVal) macroStripVal.textContent = `${Math.round(s.macroVal * 100)}%`;
       });
     }
+    bindHoverHelp(modEditorPane);
   }
 
   function renderModMatrix() {
@@ -2739,6 +2860,7 @@
 
       const row = document.createElement('div');
       row.className = 'mod-route-row';
+      row.style.setProperty('--row-c', src.color);
       const pct = Math.round(r.depth * 100);
       const leftPct = r.depth >= 0 ? 50 : (50 + r.depth * 50);
       const widthPct = Math.abs(r.depth) * 50;
@@ -2823,36 +2945,72 @@
       item.dot.style.left = `${(50 + lv * 50).toFixed(1)}%`;
     }
 
-    // 3. Draw crisp live oscilloscope for the currently selected source in the Mod tab
+    // 3. Draw luminous glowing oscilloscope with graticule & gradient fill for the selected Mod source!
     if (editorScopeCanvas && editorScopeCtx) {
       const s = modEngine.getSource(selectedModSrcId);
       if (!s) return;
       const w = editorScopeCanvas.width;
       const h = editorScopeCanvas.height;
-      editorScopeCtx.clearRect(0, 0, w, h);
+      const gCtx = editorScopeCtx;
+      gCtx.clearRect(0, 0, w, h);
 
+      // Subtle vertical & horizontal oscilloscope graticule
       const midY = s.bipolar ? (h * 0.5) : (h - 3);
-      editorScopeCtx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
-      editorScopeCtx.lineWidth = 1;
-      editorScopeCtx.beginPath();
-      editorScopeCtx.moveTo(0, midY);
-      editorScopeCtx.lineTo(w, midY);
-      editorScopeCtx.stroke();
+      gCtx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+      gCtx.lineWidth = 0.8;
+      gCtx.beginPath();
+      gCtx.moveTo(0, midY);
+      gCtx.lineTo(w, midY);
+      for (let gx = 1; gx <= 3; gx++) {
+        gCtx.moveTo((w * gx) / 4, 0);
+        gCtx.lineTo((w * gx) / 4, h);
+      }
+      gCtx.stroke();
 
-      editorScopeCtx.strokeStyle = s.enabled ? s.color : '#475569';
-      editorScopeCtx.lineWidth = 1.6;
-      editorScopeCtx.beginPath();
       const hist = s.history;
+      const col = s.enabled ? s.color : '#475569';
+      let lastX = w - 2, lastY = midY;
+
+      // Translucent luminous area fill under the trace
+      gCtx.beginPath();
+      gCtx.moveTo(0, midY);
       for (let i = 0; i < hist.length; i++) {
-        const x = (i / (hist.length - 1)) * w;
+        const x = (i / (hist.length - 1)) * (w - 3);
         const v = hist[i];
         const y = s.bipolar
           ? (h * 0.5 - v * (h * 0.42))
           : (h - 3 - Math.max(0, Math.min(1, v)) * (h - 6));
-        if (i === 0) editorScopeCtx.moveTo(x, y);
-        else editorScopeCtx.lineTo(x, y);
+        gCtx.lineTo(x, y);
+        lastX = x;
+        lastY = y;
       }
-      editorScopeCtx.stroke();
+      gCtx.lineTo(lastX, midY);
+      gCtx.closePath();
+      gCtx.fillStyle = s.enabled ? hexToRgba(col, 0.18) : 'rgba(71, 85, 105, 0.10)';
+      gCtx.fill();
+
+      // Crisp glowing trace line
+      gCtx.strokeStyle = col;
+      gCtx.lineWidth = 1.65;
+      gCtx.beginPath();
+      for (let i = 0; i < hist.length; i++) {
+        const x = (i / (hist.length - 1)) * (w - 3);
+        const v = hist[i];
+        const y = s.bipolar
+          ? (h * 0.5 - v * (h * 0.42))
+          : (h - 3 - Math.max(0, Math.min(1, v)) * (h - 6));
+        if (i === 0) gCtx.moveTo(x, y);
+        else gCtx.lineTo(x, y);
+      }
+      gCtx.stroke();
+
+      // Live glowing cursor bead at current value
+      if (s.enabled) {
+        gCtx.fillStyle = '#ffffff';
+        gCtx.beginPath();
+        gCtx.arc(lastX, lastY, 2.2, 0, Math.PI * 2);
+        gCtx.fill();
+      }
     }
   }
 
@@ -2896,18 +3054,132 @@
     });
   });
 
-  // Clouds Freeze & Quick Pitch buttons
+  // Clouds Freeze, Auto-Freeze Randomizer & Quick Pitch buttons
   const btnCloudsFreeze = document.getElementById('btnCloudsFreeze');
+  const btnCloudsAutoFreeze = document.getElementById('btnCloudsAutoFreeze');
+  const cloudsAutoStatus = document.getElementById('cloudsAutoStatus');
+  const cloudsAutoWait = document.getElementById('cloudsAutoWait');
+  const cloudsAutoHold = document.getElementById('cloudsAutoHold');
   const cloudsPitchBtns = document.querySelectorAll('[data-clouds-pitch]');
+
+  const AUTO_FREEZE_WAIT_RANGES = { short: [2, 6], med: [5, 14], long: [10, 26], rare: [18, 45] };
+  const AUTO_FREEZE_HOLD_RANGES = { brief: [1.0, 3.0], med: [2.0, 6.0], lush: [4.0, 10.0], drift: [6.0, 16.0] };
+  const cloudsAutoFreeze = {
+    enabled: false,
+    waitPreset: 'med',
+    holdPreset: 'med',
+    isHolding: false,
+    timerSec: 0
+  };
+
+  function pickAutoFreezeSec(phase) {
+    const map = phase === 'hold' ? AUTO_FREEZE_HOLD_RANGES : AUTO_FREEZE_WAIT_RANGES;
+    const key = phase === 'hold' ? cloudsAutoFreeze.holdPreset : cloudsAutoFreeze.waitPreset;
+    const [lo, hi] = map[key] || [3, 8];
+    return lo + Math.random() * (hi - lo);
+  }
+
+  function setCloudsFreezeUI(isFrozen) {
+    audio.setCloudsParam('freeze', !!isFrozen);
+    if (btnCloudsFreeze) {
+      btnCloudsFreeze.classList.toggle('active', !!isFrozen);
+      btnCloudsFreeze.textContent = isFrozen ? 'Frozen ❄' : 'Freeze Buffer';
+    }
+  }
+
+  function syncCloudsAutoFreezeUI() {
+    if (btnCloudsAutoFreeze) {
+      btnCloudsAutoFreeze.classList.toggle('active', cloudsAutoFreeze.enabled);
+      btnCloudsAutoFreeze.textContent = cloudsAutoFreeze.enabled ? 'Auto: ON' : 'Auto ❄';
+    }
+    if (cloudsAutoWait) cloudsAutoWait.value = cloudsAutoFreeze.waitPreset;
+    if (cloudsAutoHold) cloudsAutoHold.value = cloudsAutoFreeze.holdPreset;
+    if (cloudsAutoStatus) {
+      cloudsAutoStatus.classList.toggle('active', cloudsAutoFreeze.enabled && !cloudsAutoFreeze.isHolding);
+      cloudsAutoStatus.classList.toggle('frozen', cloudsAutoFreeze.enabled && cloudsAutoFreeze.isHolding);
+      if (!cloudsAutoFreeze.enabled) {
+        cloudsAutoStatus.textContent = 'Manual';
+      } else if (!engine.playing) {
+        cloudsAutoStatus.textContent = 'Armed';
+      } else {
+        cloudsAutoStatus.textContent = cloudsAutoFreeze.isHolding
+          ? `❄ ${cloudsAutoFreeze.timerSec.toFixed(1)}s`
+          : `Wait ${cloudsAutoFreeze.timerSec.toFixed(1)}s`;
+      }
+    }
+  }
+
+  function updateCloudsAutoFreeze(dtSec) {
+    if (!cloudsAutoFreeze.enabled) return;
+    if (!engine.playing) {
+      if (cloudsAutoStatus && cloudsAutoStatus.textContent !== 'Armed') {
+        cloudsAutoStatus.textContent = 'Armed';
+      }
+      return;
+    }
+    cloudsAutoFreeze.timerSec -= dtSec;
+    if (cloudsAutoFreeze.timerSec <= 0) {
+      cloudsAutoFreeze.isHolding = !cloudsAutoFreeze.isHolding;
+      if (cloudsAutoFreeze.isHolding) {
+        cloudsAutoFreeze.timerSec = pickAutoFreezeSec('hold');
+        setCloudsFreezeUI(true);
+      } else {
+        cloudsAutoFreeze.timerSec = pickAutoFreezeSec('wait');
+        setCloudsFreezeUI(false);
+      }
+    }
+    if (cloudsAutoStatus) {
+      cloudsAutoStatus.classList.toggle('active', !cloudsAutoFreeze.isHolding);
+      cloudsAutoStatus.classList.toggle('frozen', cloudsAutoFreeze.isHolding);
+      cloudsAutoStatus.textContent = cloudsAutoFreeze.isHolding
+        ? `❄ ${Math.max(0, cloudsAutoFreeze.timerSec).toFixed(1)}s`
+        : `Wait ${Math.max(0, cloudsAutoFreeze.timerSec).toFixed(1)}s`;
+    }
+  }
+
   function syncCloudsPitchPills(st) {
     cloudsPitchBtns.forEach(b => b.classList.toggle('active', parseInt(b.dataset.cloudsPitch, 10) === st));
+  }
+  if (btnCloudsAutoFreeze) {
+    btnCloudsAutoFreeze.addEventListener('click', () => {
+      cloudsAutoFreeze.enabled = !cloudsAutoFreeze.enabled;
+      if (cloudsAutoFreeze.enabled) {
+        cloudsAutoFreeze.isHolding = false;
+        cloudsAutoFreeze.timerSec = Math.min(3.5, pickAutoFreezeSec('wait'));
+        showToast('Clouds Auto-Freeze ON — catching random shimmering moments!');
+      } else {
+        cloudsAutoFreeze.isHolding = false;
+        setCloudsFreezeUI(false);
+        showToast('Clouds Auto-Freeze OFF (Manual Freeze)');
+      }
+      syncCloudsAutoFreezeUI();
+    });
+  }
+  if (cloudsAutoWait) {
+    cloudsAutoWait.addEventListener('change', () => {
+      cloudsAutoFreeze.waitPreset = cloudsAutoWait.value;
+      if (cloudsAutoFreeze.enabled && !cloudsAutoFreeze.isHolding) {
+        cloudsAutoFreeze.timerSec = pickAutoFreezeSec('wait');
+      }
+    });
+  }
+  if (cloudsAutoHold) {
+    cloudsAutoHold.addEventListener('change', () => {
+      cloudsAutoFreeze.holdPreset = cloudsAutoHold.value;
+      if (cloudsAutoFreeze.enabled && cloudsAutoFreeze.isHolding) {
+        cloudsAutoFreeze.timerSec = pickAutoFreezeSec('hold');
+      }
+    });
   }
   if (btnCloudsFreeze) {
     btnCloudsFreeze.addEventListener('click', () => {
       const next = !audio.cloudsParams.freeze;
-      audio.setCloudsParam('freeze', next);
-      btnCloudsFreeze.classList.toggle('active', next);
-      btnCloudsFreeze.textContent = next ? 'Frozen ❄' : 'Freeze Buffer';
+      setCloudsFreezeUI(next);
+      if (cloudsAutoFreeze.enabled) {
+        cloudsAutoFreeze.isHolding = next;
+        cloudsAutoFreeze.timerSec = pickAutoFreezeSec(next ? 'hold' : 'wait');
+        syncCloudsAutoFreezeUI();
+      }
       showToast(next ? 'Clouds Buffer FROZEN — playing in shimmering stasis' : 'Clouds Buffer unfrozen (live capture)');
     });
   }
