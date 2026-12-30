@@ -164,9 +164,9 @@
       } else if (mode === 'wave') {
         axisY = 0.0;
         axisRad = 0.68; // spans -0.68 .. +0.68 (orbs cross at -0.62 .. +0.62!)
-      } else if (mode === 'orbit' || mode === 'binary' || mode === 'gravity' || mode === 'rosette') {
+      } else if (mode === 'orbit' || mode === 'binary' || mode === 'gravity' || mode === 'comet') {
         axisY = 0.0;
-        axisRad = 0.86; // spans -0.86 .. +0.86 (catches full outer comets, petals & orbitals even at 100% Slow Drift!)
+        axisRad = 0.86; // spans -0.86 .. +0.86 (catches full outer comets & orbitals even at 100% Slow Drift!)
       } else {
         axisY = 0.0;
         axisRad = 0.72; // infinity & vortex
@@ -562,8 +562,8 @@
       if (this.apparatus === 'orbit' || this.apparatus === 'infinity') {
         return Math.max(2, Math.round(3 + slowFactor * (12 * this.phaseSpread)));
       }
-      if (this.apparatus === 'binary' || this.apparatus === 'rosette') {
-        return Math.max(2, Math.round(3 + slowFactor * (10 * this.phaseSpread)));
+      if (this.apparatus === 'binary' || this.apparatus === 'comet') {
+        return Math.max(2, Math.round(3 + slowFactor * (9 * this.phaseSpread)));
       }
       // gravity & vortex
       return Math.max(2, Math.round(3 + slowFactor * (11 * this.phaseSpread)));
@@ -683,22 +683,28 @@
         return { x, y, anchorX: 0, anchorY: 0, baseRadius: rx, ry, tilt: precess, oscCount };
       }
 
-      if (this.apparatus === 'rosette') {
-        // MODE 8: Rose Petals — mathematical polar rose / lotus mandala curves (r = R * (0.28 + 0.72 * cos(k * t)))
-        // Each petal crosses the Center Axis at different vertical heights -> natural arpeggiated melodies in True Scale!
+      if (this.apparatus === 'comet') {
+        // MODE 8: Comet Dive — spacious, meditative Keplerian comet orbits!
+        // Orbs drift slowly high out in deep space, then plunge gracefully down through the Center Axis
+        // ONLY twice per long orbit — lush generative breathing room + wide True Scale intervals!
         const u = frac;
-        const rCurve = 0.42 * u + 0.58 * Math.pow(u, 1.45);
-        const R = Math.min(0.82, (0.22 + rCurve * 0.54 + visShift * 0.03) * (1 + driftAmt * 0.14 * driftWave));
+        const yCurve = 0.42 * u + 0.58 * Math.pow(u, 1.55);
+        const centerY = -0.48 + yCurve * 0.96 + visShift * 0.04;
         const dir = (i % 2 === 0) ? 1 : -1;
-        const kPetals = 2 + (i % 3); // 2, 3, or 4 lotus petals per orb!
-        const rawT = basePhase * dir * 0.5 + driftPhase;
-        const ecc = Math.max(-0.42, Math.min(0.42, this.motionWarp * 0.34));
+        const rawT = basePhase * dir + driftPhase;
+        // Strict monotonic Keplerian speed-up near perihelion (center) & slow dreamy hover at aphelion (outer arc)
+        const ecc = Math.max(-0.44, Math.min(0.44, 0.30 + this.motionWarp * 0.14));
         const t = rawT + ecc * Math.sin(rawT * 2);
-        const tilt = cyclePhase * 0.5 * (i % 2 === 0 ? 1 : -1) + u * Math.PI * 0.55;
-        const r = R * (0.28 + 0.72 * Math.cos(kPetals * t));
-        const x = r * Math.cos(t + tilt);
-        const y = r * Math.sin(t + tilt);
-        return { x, y, anchorX: 0, anchorY: 0, baseRadius: R, kPetals, tilt, oscCount };
+        const breath = 1 + driftAmt * 0.15 * driftWave;
+        const rx = (0.48 + 0.32 * Math.sin((0.12 + u * 0.78) * Math.PI)) * breath;
+        const ry = (0.24 + 0.14 * (1 - Math.abs(u - 0.5) * 1.4)) * breath;
+        // Gently alternating steep comet inclination so each orb crosses at contrasting high & low notes!
+        const tilt = (i % 2 === 0 ? 0.42 : -0.42) + driftAmt * 0.12 * driftWave;
+        const ex = Math.cos(t) * rx;
+        const ey = Math.sin(t) * ry;
+        const x = ex * Math.cos(tilt) - ey * Math.sin(tilt);
+        const y = Math.max(-0.82, Math.min(0.82, centerY + ex * Math.sin(tilt) + ey * Math.cos(tilt)));
+        return { x, y, anchorX: 0, anchorY: centerY, baseRadius: rx, ry, tilt, oscCount };
       }
 
       // MODE 7: Tidal Well Spiral — comets dive in fast toward the Center Axis, whip through, and arc back out!

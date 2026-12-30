@@ -131,14 +131,14 @@
       this.currentRootMidi = 36;
       this.currentScaleName = 'Natural Minor';
       this.ringsParams = {
-        send: 0.34,            // 0..1 Rings wet level into mix (+ gentle tap to Clouds & Reverb)
+        send: 0.0,             // Default 0% (pure clean synth; turn up smoothly for lush Rings bloom!)
         mode: 'sympathetic',   // 'sympathetic' | 'modal' | 'inharmonic' | 'shimmer'
         polyphony: 4,          // Hardware Polyphony button: 1 | 2 | 4 voices
         structure: 0.48,       // 0..1 sympathetic chord interval / modal inharmonicity
         brightness: 0.65,      // 0..1 string/modal high-harmonic sparkle & loop cutoff
         damping: 0.68,         // 0..1 ring-out sustain time (0.25s .. 5.5s)
         position: 0.35,        // 0..1 virtual pluck/bow strike position along string
-        feedback: 0.28,        // 0..0.85 resonant stereo sympathetic cavity feedback!
+        feedback: 0.24,        // 0..0.85 resonant stereo sympathetic cavity feedback!
         transpose: 0,          // -12 | 0 | +12 semitones
         keyLock: true          // true = Follow Notes (V/OCT + Scale Sympathetics) | false = Fixed Key Drone
       };
@@ -472,7 +472,7 @@
       this.cloudsInputMix.gain.value = 1.0;
 
       this.cloudsOutBus = this.ctx.createGain();
-      this.cloudsOutBus.gain.value = 0.85;
+      this.cloudsOutBus.gain.value = 1.18;
 
       // Soft-filtered feedback loop back into the Clouds capture buffer
       this.cloudsFbFilter = this.ctx.createBiquadFilter();
@@ -581,9 +581,9 @@
         const pan = this.ctx.createStereoPanner();
         pan.pan.setValueAtTime((Math.random() * 2 - 1) * p.spread * 0.9, now);
 
-        // Auto-gain compensation as density increases so clouds stay lush without clipping
+        // Auto-gain compensation as density increases so clouds stay lush, present & warm without clipping
         const gain = this.ctx.createGain();
-        const grainGain = (0.38 / Math.sqrt(1 + p.density * 3.8)) * (p.freeze ? Math.max(0.45, p.send) : 1.0);
+        const grainGain = (0.58 / Math.sqrt(1 + p.density * 3.1)) * (p.freeze ? Math.max(0.55, p.send) : 1.0);
         gain.gain.setValueAtTime(grainGain, now);
 
         src.connect(filt);
@@ -607,10 +607,20 @@
       }
     }
 
+    // Musical quadratic send taper for Rings:
+    //   - 0% = exact 0.0000 true-zero bypass (zero effect on audio!)
+    //   - 10–30% = delicate subtle sympathetic sheen behind your synth
+    //   - 50–100% = lush prominent Mutable Instruments Rings bloom!
+    _ringsEffectiveGain(sendNorm) {
+      const s = Math.max(0, Math.min(1, sendNorm || 0));
+      if (s <= 0.005) return 0.0;
+      return Math.pow(s, 1.85) * 0.62;
+    }
+
     // ---- Authentic Mutable Instruments Rings Engine (Karplus-Strong Waveguide + Modal + Feedback!) ----
     _initRingsBus() {
       this.ringsSendGain = this.ctx.createGain();
-      this.ringsSendGain.gain.value = this.ringsParams.send;
+      this.ringsSendGain.gain.value = this._ringsEffectiveGain(this.ringsParams.send);
 
       // Internal resonator mix bus (all Rings waveguide/modal voices feed here)
       this.ringsOutBus = this.ctx.createGain();
@@ -888,9 +898,17 @@
       if (!this.ctx) return;
       const now = this.ctx.currentTime;
       if (key === 'send' && this.ringsSendGain) {
-        this.ringsSendGain.gain.setTargetAtTime(Math.max(0, Math.min(1.2, value)), now, 0.025);
+        const eff = this._ringsEffectiveGain(value);
+        this.ringsSendGain.gain.setTargetAtTime(eff, now, 0.02);
+        // True-zero guarantee: if Send is at 0%, also silence any lingering resonator feedback cavity!
+        if (eff === 0 && this.ringsFbGain) {
+          this.ringsFbGain.gain.setTargetAtTime(0.0, now, 0.02);
+        } else if (this.ringsFbGain) {
+          this.ringsFbGain.gain.setTargetAtTime(Math.max(0, Math.min(0.82, this.ringsParams.feedback * 0.78)), now, 0.03);
+        }
       } else if (key === 'feedback' && this.ringsFbGain) {
-        this.ringsFbGain.gain.setTargetAtTime(Math.max(0, Math.min(0.82, value * 0.78)), now, 0.03);
+        const fbEff = this.ringsParams.send <= 0.005 ? 0.0 : Math.max(0, Math.min(0.82, value * 0.78));
+        this.ringsFbGain.gain.setTargetAtTime(fbEff, now, 0.03);
       } else if (key === 'brightness' && this.ringsBrightShelf) {
         this.ringsBrightShelf.gain.setTargetAtTime((value - 0.5) * 9.5, now, 0.03);
         if (this.ringsFbFilter) {

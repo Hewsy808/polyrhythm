@@ -411,9 +411,9 @@
         ctx.lineWidth = 1.0 + glow * 1.6;
         ctx.stroke();
       }
-    } else if (engine.apparatus === 'gravity' || engine.apparatus === 'binary') {
+    } else if (engine.apparatus === 'gravity' || engine.apparatus === 'binary' || engine.apparatus === 'comet') {
       const tNow = performance.now() * 0.0005;
-      const wellDist = engine.apparatus === 'binary' ? 0.36 : 0.46;
+      const wellDist = engine.apparatus === 'binary' ? 0.36 : (engine.apparatus === 'comet' ? 0.56 : 0.46);
       const wellAng = engine.apparatus === 'binary' ? tNow : 0;
       const wellL = toScreen(-Math.cos(wellAng) * wellDist, -Math.sin(wellAng) * wellDist);
       const wellR = toScreen(Math.cos(wellAng) * wellDist, Math.sin(wellAng) * wellDist);
@@ -444,39 +444,6 @@
         ctx.lineWidth = 1.0 + glow * 1.6;
         ctx.stroke();
         ctx.restore();
-      }
-    } else if (engine.apparatus === 'rosette') {
-      // Glowing polar rose / lotus petal mandala guides!
-      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, scale * 0.28);
-      g.addColorStop(0, 'rgba(244, 114, 182, 0.22)');
-      g.addColorStop(0.55, 'rgba(125, 211, 252, 0.10)');
-      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(cx, cy, scale * 0.28, 0, Math.PI * 2);
-      ctx.fill();
-
-      for (const orb of engine.orbs) {
-        const hue = orb.hue !== undefined ? orb.hue : 200;
-        const glow = orb.orbitGlow || 0;
-        const bloom = orb.ringBloom || 0;
-        const R = (orb.baseRadius || 0.45) * scale + bloom * 1.6;
-        const kPetals = orb.kPetals || 3;
-        const tilt = orb.tilt || 0;
-        ctx.beginPath();
-        const segs = 72;
-        for (let s = 0; s <= segs; s++) {
-          const a = (s / segs) * Math.PI * 2;
-          const r = R * (0.28 + 0.72 * Math.cos(kPetals * a));
-          const px = cx + r * Math.cos(a + tilt);
-          const py = cy + r * Math.sin(a + tilt);
-          if (s === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        strokeZeroBandRingBloom(hue, bloom);
-        ctx.strokeStyle = `hsla(${hue.toFixed(0)}, 98%, ${(66 + glow * 14).toFixed(0)}%, ${(0.095 + glow * 0.46).toFixed(3)})`;
-        ctx.lineWidth = 0.95 + glow * 1.5;
-        ctx.stroke();
       }
     } else {
       const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, scale * 0.42);
@@ -1788,7 +1755,7 @@
       'warmfm', 'lush', 'prophet', 'kalimba', 'feltpiano',
       'handpan', 'starbell', 'celesta', 'nylon', 'marimba'
     ];
-    const MODES = ['pendulum', 'gravity', 'binary', 'vortex', 'rosette', 'infinity', 'orbit', 'wave'];
+    const MODES = ['pendulum', 'gravity', 'binary', 'vortex', 'comet', 'infinity', 'orbit', 'wave'];
 
     if (scope === 'full' || scope === 'motion') {
       if (!lockBpm) {
@@ -1855,11 +1822,12 @@
 
       K.warmth.setValue(parseFloat(randRange(0.16, 0.48).toFixed(2)), true);
 
-      // Tasteful Rings
+      // Tasteful Rings (35% chance of pure clean NO Rings patch!)
       const rMode = randPick(['sympathetic', 'modal', 'inharmonic', 'shimmer']);
       if (ringsModeSelect) ringsModeSelect.value = rMode;
       audio.setRingsParam('mode', rMode);
-      K.rgSend.setValue(parseFloat(randRange(0.16, 0.56).toFixed(2)), true);
+      const useRings = Math.random() > 0.35;
+      K.rgSend.setValue(useRings ? parseFloat(randRange(0.18, 0.54).toFixed(2)) : 0.0, true);
       K.rgStructure.setValue(parseFloat(randRange(0.20, 0.80).toFixed(2)), true);
       K.rgBrightness.setValue(parseFloat(randRange(0.42, 0.82).toFixed(2)), true);
       K.rgDamping.setValue(parseFloat(randRange(0.48, 0.82).toFixed(2)), true);
