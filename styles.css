@@ -1018,7 +1018,7 @@ input[type="number"] {
 /* Deep Pigments Mod Tab Layout (Refined Source Editor Card Left + Live Matrix Right) */
 .pigments-mod-layout {
   display: grid;
-  grid-template-columns: 448px 1fr;
+  grid-template-columns: 486px 1fr;
   gap: 14px;
   width: 100%;
   align-items: stretch;
@@ -1707,8 +1707,8 @@ input[type="number"] {
 .delay-meta {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  min-width: 205px;
+  gap: 5px;
+  min-width: 224px;
   padding-right: 14px;
   border-right: 1px solid rgba(148, 163, 184, 0.16);
 }

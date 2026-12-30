@@ -84,12 +84,17 @@
       this.currentBpm = 112;
       this.delayParams = {
         send: 0.26,
-        mode: 'pingpong', // 'pingpong' | 'stereo'
-        divL: 0.75,       // beats (1/8D = 0.75)
-        divR: 1.0,        // beats (1/4 = 1.0)
-        feedback: 0.38,   // 0..0.88
-        toneHz: 3600,     // Hz (600..14000)
-        mod: 0.20         // 0..1 subtle tape/chorus drift
+        mode: 'pingpong',     // 'pingpong' | 'stereo'
+        transition: 'xfade',  // 'xfade' (zero-warble dual-tap morph) | 'glide' (silky analog tape slew)
+        divL: 0.75,           // Period A Left (beats: 1/8D = 0.75)
+        divR: 1.0,            // Period A Right (beats: 1/4 = 1.0)
+        divBL: 1.5,           // Period B Left (beats: 1/4D = 1.5)
+        divBR: 2.0,           // Period B Right (beats: 1/2 = 2.0)
+        morph: 0.0,           // 0..1 smooth transition between Period A (0%) and Period B (100%)!
+        diffuse: 0.22,        // 0..1 Signalsmith 4-stage allpass smear diffuser!
+        feedback: 0.38,       // 0..0.88
+        toneHz: 3600,         // Hz (600..14000)
+        mod: 0.20             // 0..1 subtle tape/chorus drift
       };
 
       // Dedicated Clouds Granularizer Bus (mirrors Mutable Instruments eurorack/clouds/dsp/parameters.h)
@@ -219,27 +224,43 @@
       this.reverbNode.connect(this.reverbDampFilter);
       this.reverbDampFilter.connect(this.limiter);
 
-      // ---- Dedicated Stereo / Ping-Pong Delay Bus ----
+      // ---- Dedicated Signalsmith Dual-Period Morphing Stereo / Ping-Pong Delay Bus ----
       this.delaySendGain = this.ctx.createGain();
       this.delaySendGain.gain.value = this.delayParams.send;
 
-      this.delayL = this.ctx.createDelay(4.0);
-      this.delayR = this.ctx.createDelay(4.0);
-
+      // Period A delay bank
+      this.delayL = this.ctx.createDelay(4.2);
+      this.delayR = this.ctx.createDelay(4.2);
       this.delayFilterL = this.ctx.createBiquadFilter();
       this.delayFilterL.type = 'lowpass';
       this.delayFilterL.frequency.value = this.delayParams.toneHz;
-
       this.delayFilterR = this.ctx.createBiquadFilter();
       this.delayFilterR.type = 'lowpass';
       this.delayFilterR.frequency.value = this.delayParams.toneHz;
-
       this.delayFbL = this.ctx.createGain();
       this.delayFbR = this.ctx.createGain();
       this.delayFbL.gain.value = this.delayParams.feedback;
       this.delayFbR.gain.value = this.delayParams.feedback;
 
-      // Subtle stereo tape/chorus modulation LFO on delay times
+      // Period B delay bank (for click-free, zero-warble X-Fade Morphing between Period A <-> Period B!)
+      this.delayBL = this.ctx.createDelay(4.2);
+      this.delayBR = this.ctx.createDelay(4.2);
+      this.delayFilterBL = this.ctx.createBiquadFilter();
+      this.delayFilterBL.type = 'lowpass';
+      this.delayFilterBL.frequency.value = this.delayParams.toneHz;
+      this.delayFilterBR = this.ctx.createBiquadFilter();
+      this.delayFilterBR.type = 'lowpass';
+      this.delayFilterBR.frequency.value = this.delayParams.toneHz;
+      this.delayFbBL = this.ctx.createGain();
+      this.delayFbBR = this.ctx.createGain();
+      this.delayFbBL.gain.value = this.delayParams.feedback;
+      this.delayFbBR.gain.value = this.delayParams.feedback;
+
+      // Equal-power morph crossfade gains for Bank A vs Bank B
+      this.delayMixA = this.ctx.createGain();
+      this.delayMixB = this.ctx.createGain();
+
+      // Subtle stereo tape/chorus modulation LFO on both delay banks
       this.delayModLfo = this.ctx.createOscillator();
       this.delayModLfo.type = 'sine';
       this.delayModLfo.frequency.value = 0.42;
@@ -252,20 +273,58 @@
       this.delayModLfo.connect(this.delayModDepthR);
       this.delayModDepthL.connect(this.delayL.delayTime);
       this.delayModDepthR.connect(this.delayR.delayTime);
+      this.delayModDepthL.connect(this.delayBL.delayTime);
+      this.delayModDepthR.connect(this.delayBR.delayTime);
       this.delayModLfo.start();
 
-      this.delayMerger = this.ctx.createChannelMerger(2);
+      this.delayMergerA = this.ctx.createChannelMerger(2);
+      this.delayMergerB = this.ctx.createChannelMerger(2);
       this.delaySplitter = this.ctx.createChannelSplitter(2);
+      this.delayOutBus = this.ctx.createGain();
+      this.delayOutBus.gain.value = 1.0;
+
+      // Signalsmith-inspired 4-Stage Allpass Diffuser (smears echoes into velvety ambient clouds!)
+      this.delayDiffDry = this.ctx.createGain();
+      this.delayDiffWet = this.ctx.createGain();
+      const apFreqs = [317, 683, 1481, 3191];
+      this.delayAllpasses = apFreqs.map((f) => {
+        const ap = this.ctx.createBiquadFilter();
+        ap.type = 'allpass';
+        ap.frequency.value = f;
+        ap.Q.value = 0.78;
+        return ap;
+      });
+      this.delayDiffMicroL = this.ctx.createDelay(0.08);
+      this.delayDiffMicroL.delayTime.value = 0.017;
 
       this.voiceBus.connect(this.delaySendGain);
       this.delaySendGain.connect(this.delaySplitter);
 
       this._wireDelayRouting();
 
-      this.delayL.connect(this.delayMerger, 0, 0);
-      this.delayR.connect(this.delayMerger, 0, 1);
-      this.delayMerger.connect(this.limiter);
+      this.delayL.connect(this.delayMergerA, 0, 0);
+      this.delayR.connect(this.delayMergerA, 0, 1);
+      this.delayMergerA.connect(this.delayMixA);
+      this.delayMixA.connect(this.delayOutBus);
 
+      this.delayBL.connect(this.delayMergerB, 0, 0);
+      this.delayBR.connect(this.delayMergerB, 0, 1);
+      this.delayMergerB.connect(this.delayMixB);
+      this.delayMixB.connect(this.delayOutBus);
+
+      // Parallel Clean + 4-Stage Allpass Diffuser output into master limiter
+      this.delayOutBus.connect(this.delayDiffDry);
+      this.delayDiffDry.connect(this.limiter);
+
+      this.delayOutBus.connect(this.delayAllpasses[0]);
+      for (let i = 0; i < this.delayAllpasses.length - 1; i++) {
+        this.delayAllpasses[i].connect(this.delayAllpasses[i + 1]);
+      }
+      this.delayAllpasses[this.delayAllpasses.length - 1].connect(this.delayDiffMicroL);
+      this.delayDiffMicroL.connect(this.delayDiffWet);
+      this.delayDiffWet.connect(this.limiter);
+
+      this._applyDelayMorphAndDiff();
       this._applyDelayTimes();
 
       // ---- Dedicated Clouds Granularizer Bus (Mutable Instruments Clouds MIT parameter map) ----
@@ -348,29 +407,58 @@
         this.delayFilterR.disconnect();
         this.delayFbL.disconnect();
         this.delayFbR.disconnect();
+        this.delayFilterBL.disconnect();
+        this.delayFilterBR.disconnect();
+        this.delayFbBL.disconnect();
+        this.delayFbBR.disconnect();
       } catch (_) {}
 
-      // Input routing
-      if (this.delayParams.mode === 'pingpong') {
-        // Mono sum into Left delay -> bounces L -> R -> L
-        this.delaySplitter.connect(this.delayFilterL, 0);
-        this.delaySplitter.connect(this.delayFilterL, 1);
-        this.delayFilterL.connect(this.delayL);
-        this.delayL.connect(this.delayFbL);
-        this.delayFbL.connect(this.delayFilterR);
-        this.delayFilterR.connect(this.delayR);
-        this.delayR.connect(this.delayFbR);
-        this.delayFbR.connect(this.delayFilterL);
+      // Wire both Bank A (Period A) and Bank B (Period B) cleanly for Ping-Pong or Stereo Dual
+      const wireBank = (fltL, fltR, delL, delR, fbL, fbR) => {
+        if (this.delayParams.mode === 'pingpong') {
+          this.delaySplitter.connect(fltL, 0);
+          this.delaySplitter.connect(fltL, 1);
+          fltL.connect(delL);
+          delL.connect(fbL);
+          fbL.connect(fltR);
+          fltR.connect(delR);
+          delR.connect(fbR);
+          fbR.connect(fltL);
+        } else {
+          this.delaySplitter.connect(fltL, 0);
+          this.delaySplitter.connect(fltR, 1);
+          fltL.connect(delL);
+          fltR.connect(delR);
+          delL.connect(fbL);
+          fbL.connect(fltL);
+          delR.connect(fbR);
+          fbR.connect(fltR);
+        }
+      };
+
+      wireBank(this.delayFilterL, this.delayFilterR, this.delayL, this.delayR, this.delayFbL, this.delayFbR);
+      wireBank(this.delayFilterBL, this.delayFilterBR, this.delayBL, this.delayBR, this.delayFbBL, this.delayFbBR);
+    }
+
+    _applyDelayMorphAndDiff() {
+      if (!this.ctx || !this.delayMixA) return;
+      const now = this.ctx.currentTime;
+      const m = Math.max(0, Math.min(1, this.delayParams.morph || 0));
+      if (this.delayParams.transition === 'glide') {
+        // Analog Tape Glide uses Bank A gliding smoothly between Period A and Period B
+        this.delayMixA.gain.setTargetAtTime(1.0, now, 0.04);
+        this.delayMixB.gain.setTargetAtTime(0.0, now, 0.04);
       } else {
-        // True Stereo Dual Delay: L -> L, R -> R
-        this.delaySplitter.connect(this.delayFilterL, 0);
-        this.delaySplitter.connect(this.delayFilterR, 1);
-        this.delayFilterL.connect(this.delayL);
-        this.delayFilterR.connect(this.delayR);
-        this.delayL.connect(this.delayFbL);
-        this.delayFbL.connect(this.delayFilterL);
-        this.delayR.connect(this.delayFbR);
-        this.delayFbR.connect(this.delayFilterR);
+        // Equal-power cosine crossfade between Bank A and Bank B (zero pitch wobble!)
+        const gA = Math.cos(m * Math.PI * 0.5);
+        const gB = Math.sin(m * Math.PI * 0.5);
+        this.delayMixA.gain.setTargetAtTime(gA, now, 0.04);
+        this.delayMixB.gain.setTargetAtTime(gB, now, 0.04);
+      }
+      const d = Math.max(0, Math.min(1, this.delayParams.diffuse || 0));
+      if (this.delayDiffDry && this.delayDiffWet) {
+        this.delayDiffDry.gain.setTargetAtTime(1.0 - d * 0.62, now, 0.03);
+        this.delayDiffWet.gain.setTargetAtTime(d * 0.92, now, 0.03);
       }
     }
 
@@ -378,10 +466,26 @@
       if (!this.ctx || !this.delayL) return;
       const beat = 60 / Math.max(20, Math.min(300, this.currentBpm));
       const now = this.ctx.currentTime;
-      const tL = Math.max(0.015, Math.min(3.8, beat * this.delayParams.divL));
-      const tR = Math.max(0.015, Math.min(3.8, beat * this.delayParams.divR));
-      this.delayL.delayTime.setTargetAtTime(tL, now, 0.04);
-      this.delayR.delayTime.setTargetAtTime(tR, now, 0.04);
+      const tAL = Math.max(0.015, Math.min(4.0, beat * (this.delayParams.divL || 0.75)));
+      const tAR = Math.max(0.015, Math.min(4.0, beat * (this.delayParams.divR || 1.0)));
+      const tBL = Math.max(0.015, Math.min(4.0, beat * (this.delayParams.divBL || 1.5)));
+      const tBR = Math.max(0.015, Math.min(4.0, beat * (this.delayParams.divBR || 2.0)));
+
+      if (this.delayParams.transition === 'glide') {
+        // Smooth analog tape slew between Period A and Period B!
+        const m = Math.max(0, Math.min(1, this.delayParams.morph || 0));
+        const gL = tAL + (tBL - tAL) * m;
+        const gR = tAR + (tBR - tAR) * m;
+        this.delayL.delayTime.setTargetAtTime(gL, now, 0.28);
+        this.delayR.delayTime.setTargetAtTime(gR, now, 0.28);
+      } else {
+        this.delayL.delayTime.setTargetAtTime(tAL, now, 0.045);
+        this.delayR.delayTime.setTargetAtTime(tAR, now, 0.045);
+      }
+      if (this.delayBL && this.delayBR) {
+        this.delayBL.delayTime.setTargetAtTime(tBL, now, 0.045);
+        this.delayBR.delayTime.setTargetAtTime(tBR, now, 0.045);
+      }
     }
 
     _createSpaceIR(durationSec, decay, shimmerAmt) {
@@ -443,15 +547,28 @@
         const fb = Math.max(0, Math.min(0.88, value));
         this.delayFbL.gain.setTargetAtTime(fb, now, 0.03);
         this.delayFbR.gain.setTargetAtTime(fb, now, 0.03);
+        if (this.delayFbBL && this.delayFbBR) {
+          this.delayFbBL.gain.setTargetAtTime(fb, now, 0.03);
+          this.delayFbBR.gain.setTargetAtTime(fb, now, 0.03);
+        }
       } else if (key === 'toneHz' && this.delayFilterL && this.delayFilterR) {
         this.delayFilterL.frequency.setTargetAtTime(value, now, 0.03);
         this.delayFilterR.frequency.setTargetAtTime(value, now, 0.03);
+        if (this.delayFilterBL && this.delayFilterBR) {
+          this.delayFilterBL.frequency.setTargetAtTime(value, now, 0.03);
+          this.delayFilterBR.frequency.setTargetAtTime(value, now, 0.03);
+        }
       } else if (key === 'mod' && this.delayModDepthL && this.delayModDepthR) {
         const sec = value * 0.0035;
         this.delayModDepthL.gain.setTargetAtTime(sec, now, 0.04);
         this.delayModDepthR.gain.setTargetAtTime(-sec, now, 0.04);
-      } else if (key === 'divL' || key === 'divR') {
+      } else if (key === 'divL' || key === 'divR' || key === 'divBL' || key === 'divBR') {
         this._applyDelayTimes();
+      } else if (key === 'morph' || key === 'transition') {
+        this._applyDelayMorphAndDiff();
+        this._applyDelayTimes();
+      } else if (key === 'diffuse') {
+        this._applyDelayMorphAndDiff();
       } else if (key === 'mode') {
         this._wireDelayRouting();
       }
@@ -829,7 +946,50 @@
         return;
       }
 
-      // ---- MODELS 1, 3, 4: KARPLUS-STRONG WAVEGUIDE STRINGS (Sympathetic / Inharmonic / Shimmer!) ----
+      if (p.mode === 'fmvoice') {
+        // ---- MODEL 5: FM CHIME (Authentic Mutable Instruments Rings 2-Op Harmonic FM Voice!) ----
+        // Structure sweeps pure consonant harmonic ratios (1:1 -> 3:2 -> 2:1 -> 3:1 -> 4:1)
+        const ratios = [1.0, 1.5, 2.0, 3.0, 4.0];
+        const rIdx = Math.min(ratios.length - 1, Math.floor(p.structure * ratios.length));
+        const ratio = ratios[rIdx];
+        const car = this.ctx.createOscillator();
+        const mod = this.ctx.createOscillator();
+        const sub = this.ctx.createOscillator();
+        const modG = this.ctx.createGain();
+        const subG = this.ctx.createGain();
+        const env = this.ctx.createGain();
+
+        car.type = 'sine';
+        mod.type = 'sine';
+        sub.type = 'sine';
+        car.frequency.setValueAtTime(baseFreq, t);
+        mod.frequency.setValueAtTime(Math.min(12000, baseFreq * ratio), t);
+        sub.frequency.setValueAtTime(baseFreq * 2.0, t);
+
+        const fmDepth = Math.max(8, baseFreq * (0.28 + p.brightness * 2.4) * Math.max(0.35, vel));
+        const fmDecay = Math.max(0.12, durSec * (0.25 + p.position * 0.65));
+        modG.gain.setValueAtTime(fmDepth, t);
+        modG.gain.exponentialRampToValueAtTime(Math.max(0.8, baseFreq * 0.02), t + fmDecay);
+
+        subG.gain.setValueAtTime(0.08 + p.position * 0.22, t);
+
+        env.gain.setValueAtTime(0.0001, t);
+        env.gain.linearRampToValueAtTime(vel * 0.42, t + 0.006);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + durSec);
+
+        mod.connect(modG);
+        modG.connect(car.frequency);
+        car.connect(env);
+        sub.connect(subG);
+        subG.connect(env);
+        env.connect(voiceGain);
+
+        car.start(t); mod.start(t); sub.start(t);
+        car.stop(t + durSec + 0.05); mod.stop(t + durSec + 0.05); sub.stop(t + durSec + 0.05);
+        return;
+      }
+
+      // ---- MODELS 1, 3, 4, 6: KARPLUS-STRONG WAVEGUIDE STRINGS (Sympathetic / Inharmonic / Shimmer / Quantized Harp!) ----
       const inharmAmt = p.mode === 'inharmonic' ? (0.25 + p.structure * 0.75) : 0.0;
       const mainBuf = this._buildKarplusStringBuffer(baseFreq, durSec, p.brightness, p.damping, p.position, inharmAmt);
       const mainSrc = this.ctx.createBufferSource();
@@ -841,12 +1001,18 @@
       mainSrc.start(t);
 
       // Sympathetic Harmonic Drone Strings (tuned cleanly by Structure & active Scale!)
-      if (p.mode === 'sympathetic' || p.mode === 'shimmer') {
+      if (p.mode === 'sympathetic' || p.mode === 'shimmer' || p.mode === 'quantized') {
         const intervals = SCALES[this.currentScaleName] || SCALES['Natural Minor'];
-        // Structure morphs sympathetic chord intervals:
-        //   0.0 -> Unison/Octave, 0.35 -> Open 5th + Oct, 0.65 -> Lush 3rd/5th/9th, 1.0 -> Wide 5th/7th/12th!
         let semiOffsets;
-        if (p.structure < 0.33) {
+        if (p.mode === 'quantized') {
+          // Real Rings Sympathetic Quantized Strings: strictly open consonant 5ths/4ths/octaves/9ths (zero dissonance!)
+          if (p.structure < 0.25) semiOffsets = [7, 12];
+          else if (p.structure < 0.50) semiOffsets = [7, 12, 19];
+          else if (p.structure < 0.75) semiOffsets = [5, 12, 14];
+          else semiOffsets = [7, 14, 19, 24];
+        } else if (p.mode === 'shimmer') {
+          semiOffsets = [12, 19, 24];
+        } else if (p.structure < 0.33) {
           semiOffsets = [12, 7];
         } else if (p.structure < 0.66) {
           const third = intervals.includes(3) ? 3 : 4;
@@ -854,9 +1020,6 @@
         } else {
           const seventh = intervals.includes(10) ? 10 : (intervals.includes(11) ? 11 : 7);
           semiOffsets = [7, seventh, 14, 19];
-        }
-        if (p.mode === 'shimmer') {
-          semiOffsets = [12, 19, 24];
         }
 
         semiOffsets.forEach((semi, sIdx) => {

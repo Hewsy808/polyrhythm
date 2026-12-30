@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Polyrhythm — Kinetic Generative Instrument</title>
-  <link rel="stylesheet" href="styles.css?v=31" />
+  <link rel="stylesheet" href="styles.css?v=32" />
 </head>
 <body>
   <!-- Shared 3D Matte-Anodized Knob Gradients & Grounded Drop Shadow -->
@@ -328,13 +328,15 @@
         <!-- TAB 5: RINGS SYMPATHETIC RESONATOR (Mutable Instruments Rings MIT Authentic Map) -->
         <div class="tab-panel" data-panel="rings">
           <div class="rings-meta">
-            <div class="node-meta-row" data-help="Rings Resonator Model (Real Hardware Modes): Sympathetic Strings (plucked string + harmonic harp chords), Modal Resonator (acoustic marimba/singing bowls), Inharmonic String (crystalline glass waveguide), or Strings & Shimmer (octave halo).">
+            <div class="node-meta-row" data-help="Rings Resonator Model (6 Authentic Hardware Modes): Sympathetic Strings, Modal Resonator, Inharmonic String, Strings & Shimmer, FM Chime (2-Op Bell), and Quantized Harp (Pure 5ths/Octaves!).">
               <span class="hud-lbl" style="width:36px">Mode</span>
               <select id="ringsModeSelect" style="flex:1">
                 <option value="sympathetic" selected>Sympathetic Strings</option>
                 <option value="modal">Modal Resonator</option>
                 <option value="inharmonic">Inharmonic String</option>
                 <option value="shimmer">Strings &amp; Shimmer</option>
+                <option value="fmvoice">FM Chime (2-Op Bell)</option>
+                <option value="quantized">Quantized Harp (5ths)</option>
               </select>
             </div>
             <div class="node-meta-row" data-help="Rings Hardware Polyphony (1 / 2 / 4), Pitch Tracking (Follow Notes vs Fixed Key Drone), and Octave Shift (-12 / 0 / +12).">
@@ -393,20 +395,20 @@
           <div id="knobsReverb" class="knob-row"></div>
         </div>
 
-        <!-- TAB 4: STEREO DELAY (signalsmith-dsp Map) -->
+        <!-- TAB 8: STEREO DELAY (signalsmith-dsp Dual-Period Morphing Map) -->
         <div class="tab-panel" data-panel="delay">
           <div class="delay-meta">
-            <div class="node-meta-row" data-help="Delay Routing: Ping-Pong bounces echoes across Left and Right stereo channels; Stereo Dual runs independent L/R delay lines.">
-              <span class="hud-lbl" style="width:48px">Route</span>
-              <select id="delModeSelect" style="flex:1">
+            <div class="node-meta-row" data-help="Delay Routing & Period Transition Style: Ping-Pong or Stereo Dual; X-Fade smoothly crossfades Period A <-> B with zero pitch warble, Glide slews like silky analog tape!">
+              <select id="delModeSelect" style="flex:1;padding:2px 5px;font-size:10.5px">
                 <option value="pingpong" selected>Ping-Pong</option>
                 <option value="stereo">Stereo Dual</option>
               </select>
-              <button id="btnDelayArtStyle" class="pill-btn" style="padding:3px 7px;font-size:9.5px" title="Audition 2 Delay Background Etching Styles (Echo Trails vs Wave Corridor)">Art: A</button>
+              <button id="btnDelayTransition" class="pill-btn active" style="padding:3px 7px;font-size:9.5px" title="Toggle Period A <-> B Transition: X-Fade (clean zero-warble) vs Glide (analog tape slew)">X-Fade</button>
+              <button id="btnDelayArtStyle" class="pill-btn" style="padding:3px 6px;font-size:9.5px" title="Audition 2 Delay Background Etching Styles (Echo Trails vs Wave Corridor)">Art: A</button>
             </div>
-            <div class="node-meta-row" data-help="BPM-Synced Delay Times (L / R): Musical note divisions locked to master BPM.">
-              <span class="hud-lbl" style="width:48px">Time L/R</span>
-              <select id="delDivL" style="flex:1">
+            <div class="node-meta-row" data-help="Delay Period A (L / R): Primary BPM-locked delay times when Morph is at 0% (A).">
+              <span class="hud-lbl" style="width:42px;font-size:9px;color:#34d399">Time A</span>
+              <select id="delDivL" style="flex:1;padding:2px 4px;font-size:10px">
                 <option value="0.25">1/16</option>
                 <option value="0.3333">1/8T</option>
                 <option value="0.5">1/8</option>
@@ -416,7 +418,7 @@
                 <option value="1.5">1/4D</option>
                 <option value="2.0">1/2</option>
               </select>
-              <select id="delDivR" style="flex:1">
+              <select id="delDivR" style="flex:1;padding:2px 4px;font-size:10px">
                 <option value="0.25">1/16</option>
                 <option value="0.3333">1/8T</option>
                 <option value="0.5">1/8</option>
@@ -425,6 +427,29 @@
                 <option value="1.0" selected>1/4</option>
                 <option value="1.5">1/4D</option>
                 <option value="2.0">1/2</option>
+              </select>
+            </div>
+            <div class="node-meta-row" data-help="Delay Period B (L / R): Secondary BPM-locked delay times! Sweep or modulate the Morph knob (0% -> 100%) to smoothly transition between Time A and Time B!">
+              <span class="hud-lbl" style="width:42px;font-size:9px;color:#38bdf8">Time B</span>
+              <select id="delDivBL" style="flex:1;padding:2px 4px;font-size:10px">
+                <option value="0.25">1/16</option>
+                <option value="0.3333">1/8T</option>
+                <option value="0.5">1/8</option>
+                <option value="0.75">1/8D</option>
+                <option value="0.6667">1/4T</option>
+                <option value="1.0">1/4</option>
+                <option value="1.5" selected>1/4D</option>
+                <option value="2.0">1/2</option>
+              </select>
+              <select id="delDivBR" style="flex:1;padding:2px 4px;font-size:10px">
+                <option value="0.25">1/16</option>
+                <option value="0.3333">1/8T</option>
+                <option value="0.5">1/8</option>
+                <option value="0.75">1/8D</option>
+                <option value="0.6667">1/4T</option>
+                <option value="1.0">1/4</option>
+                <option value="1.5">1/4D</option>
+                <option value="2.0" selected>1/2</option>
               </select>
             </div>
           </div>
@@ -460,14 +485,14 @@
     <div id="toast" class="toast"></div>
   </div>
 
-  <script src="audio.js?v=31"></script>
-  <script src="harmony.js?v=31"></script>
-  <script src="engine.js?v=31"></script>
-  <script src="modulators.js?v=31"></script>
-  <script src="knobs.js?v=31"></script>
-  <script src="presets.js?v=31"></script>
-  <script src="fractal.js?v=31"></script>
-  <script src="dock_art.js?v=31"></script>
-  <script src="ui.js?v=31"></script>
+  <script src="audio.js?v=32"></script>
+  <script src="harmony.js?v=32"></script>
+  <script src="engine.js?v=32"></script>
+  <script src="modulators.js?v=32"></script>
+  <script src="knobs.js?v=32"></script>
+  <script src="presets.js?v=32"></script>
+  <script src="fractal.js?v=32"></script>
+  <script src="dock_art.js?v=32"></script>
+  <script src="ui.js?v=32"></script>
 </body>
 </html>

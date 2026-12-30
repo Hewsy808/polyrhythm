@@ -1302,18 +1302,30 @@
     onChange: v => audio.setReverbParam('shimmer', v)
   });
 
-  // --- TAB 8: DELAY KNOBS (signalsmith-dsp Map) ---
+  // --- TAB 8: DELAY KNOBS (signalsmith-dsp Dual-Period Morphing Map) ---
   K.delSend = new window.PolyKnob(knobsDel, {
     label: 'Send', min: 0, max: 0.9, step: 0.02, value: 0.26, accent: '#34d399', modTargetId: 'delaySend',
     format: v => `${Math.round(v * 100)}%`,
-    help: 'Delay Send: Amount of signal routed into the Signalsmith-mapped BPM-synced stereo/ping-pong delay.',
+    help: 'Delay Send: Amount of signal routed into the Signalsmith-mapped stereo/ping-pong delay.',
     onInput: v => audio.setDelayParam('send', v)
+  });
+  K.delMorph = new window.PolyKnob(knobsDel, {
+    label: 'A↔B Morph', min: 0, max: 1, step: 0.02, value: 0.0, accent: '#38bdf8', modTargetId: 'delayMorph',
+    format: v => v <= 0.02 ? 'Time A' : (v >= 0.98 ? 'Time B' : `${Math.round(v * 100)}% B`),
+    help: 'Delay Period Morph (Modulatable!): Smoothly transitions between Time A (0%) and Time B (100%) using zero-warble X-Fade or analog Tape Glide! Route RND 3 or LFO 1 here!',
+    onInput: v => audio.setDelayParam('morph', v)
   });
   K.delFeedback = new window.PolyKnob(knobsDel, {
     label: 'Feedback', min: 0, max: 0.88, step: 0.02, value: 0.38, accent: '#34d399', modTargetId: 'delayFeedback',
     format: v => `${Math.round(v * 100)}%`,
     help: 'Delay Feedback: Number of repeating echoes (soft-capped safely at 88%).',
     onInput: v => audio.setDelayParam('feedback', v)
+  });
+  K.delDiffuse = new window.PolyKnob(knobsDel, {
+    label: 'Diffuse', min: 0, max: 1, step: 0.02, value: 0.22, accent: '#38bdf8', modTargetId: 'delayDiffuse',
+    format: v => `${Math.round(v * 100)}%`,
+    help: 'Signalsmith Allpass Diffuser: 4-stage cascaded allpass network that smears sharp echoes into velvety ambient clouds!',
+    onInput: v => audio.setDelayParam('diffuse', v)
   });
   K.delTone = new window.PolyKnob(knobsDel, {
     label: 'Tone', min: 600, max: 14000, step: 100, value: 3600, accent: '#34d399', modTargetId: 'delayTone',
@@ -1486,7 +1498,20 @@
       clouds: { ...audio.cloudsParams, send: K.clSend.value, position: K.clPos.value, size: K.clSize.value, pitch: K.clPitch.value, density: K.clDensity.value, texture: K.clTexture.value, spread: K.clSpread.value, feedback: K.clFeedback.value },
       cloudsAutoFreeze: { enabled: cloudsAutoFreeze.enabled, waitPreset: cloudsAutoFreeze.waitPreset, holdPreset: cloudsAutoFreeze.holdPreset },
       reverb: { send: K.revSend.value, decay: K.revDecay.value, preDelayMs: K.revPreDelay.value, dampingHz: K.revDamp.value, lowCutHz: K.revLowCut.value, shimmer: K.revShimmer.value },
-      delay:  { send: K.delSend.value, mode: audio.delayParams.mode, divL: audio.delayParams.divL, divR: audio.delayParams.divR, feedback: K.delFeedback.value, toneHz: K.delTone.value, mod: K.delMod.value }
+      delay:  {
+        send: K.delSend.value,
+        mode: audio.delayParams.mode,
+        transition: audio.delayParams.transition || 'xfade',
+        divL: audio.delayParams.divL,
+        divR: audio.delayParams.divR,
+        divBL: audio.delayParams.divBL || 1.5,
+        divBR: audio.delayParams.divBR || 2.0,
+        morph: K.delMorph.value,
+        diffuse: K.delDiffuse.value,
+        feedback: K.delFeedback.value,
+        toneHz: K.delTone.value,
+        mod: K.delMod.value
+      }
     };
   }
 
@@ -1687,10 +1712,27 @@
       document.getElementById('delModeSelect').value = p.delay.mode;
       document.getElementById('delDivL').value = String(p.delay.divL);
       document.getElementById('delDivR').value = String(p.delay.divR);
+      const trans = p.delay.transition || 'xfade';
+      const divBL = p.delay.divBL !== undefined ? p.delay.divBL : 1.5;
+      const divBR = p.delay.divBR !== undefined ? p.delay.divBR : 2.0;
+      const elBL = document.getElementById('delDivBL');
+      const elBR = document.getElementById('delDivBR');
+      const elTr = document.getElementById('btnDelayTransition');
+      if (elBL) elBL.value = String(divBL);
+      if (elBR) elBR.value = String(divBR);
+      if (elTr) {
+        elTr.textContent = trans === 'glide' ? 'Glide' : 'X-Fade';
+        elTr.classList.toggle('active', trans === 'xfade');
+      }
       audio.setDelayParam('mode', p.delay.mode);
+      audio.setDelayParam('transition', trans);
       audio.setDelayParam('divL', p.delay.divL);
       audio.setDelayParam('divR', p.delay.divR);
+      audio.setDelayParam('divBL', divBL);
+      audio.setDelayParam('divBR', divBR);
       K.delSend.setValue(p.delay.send, true);
+      K.delMorph.setValue(p.delay.morph !== undefined ? p.delay.morph : 0.0, true);
+      K.delDiffuse.setValue(p.delay.diffuse !== undefined ? p.delay.diffuse : 0.22, true);
       K.delFeedback.setValue(p.delay.feedback, true);
       K.delTone.setValue(p.delay.toneHz, true);
       K.delMod.setValue(p.delay.mod, true);
@@ -1936,7 +1978,7 @@
       K.warmth.setValue(parseFloat(randRange(0.16, 0.48).toFixed(2)), true);
 
       // Tasteful Rings (35% chance of pure clean NO Rings patch!)
-      const rMode = randPick(['sympathetic', 'modal', 'inharmonic', 'shimmer']);
+      const rMode = randPick(['sympathetic', 'modal', 'inharmonic', 'shimmer', 'fmvoice', 'quantized']);
       if (ringsModeSelect) ringsModeSelect.value = rMode;
       audio.setRingsParam('mode', rMode);
       const useRings = Math.random() > 0.35;
@@ -1983,7 +2025,7 @@
       const SAFE_MOD_TARGETS = [
         'ringsBrightness', 'ringsStructure', 'ringsSend', 'ringsFeedback',
         'cloudsPosition', 'cloudsTexture', 'cloudsSize', 'cloudsSend',
-        'reverbDamp', 'reverbSend', 'delayTone', 'delayFeedback',
+        'reverbDamp', 'reverbSend', 'delayTone', 'delayFeedback', 'delayMorph', 'delayDiffuse',
         'motionWarp', 'evolutionDrift', 'tonalTilt', 'warmth', 'randTimbre',
         'breath', 'sustain', 'harmonyEvolve'
       ];
@@ -1996,10 +2038,10 @@
         return 'ringsBrightness';
       };
 
-      // Assign 3 tasteful slow ambient Pigments routes across LFO 1, LFO 2, RND 1, and DENSITY
-      const srcPool = ['lfo1', 'lfo2', 'rnd1', 'density'];
+      // Assign 3 tasteful slow ambient Pigments routes across LFO 1, LFO 2, RND 1-3, and DENSITY
+      const srcPool = ['lfo1', 'lfo2', 'rnd1', 'rnd2', 'rnd3', 'density'];
       for (let i = 0; i < 3; i++) {
-        const sId = srcPool[i];
+        const sId = randPick(srcPool);
         const src = modEngine.getSource(sId);
         if (src) {
           src.enabled = true;
@@ -2007,8 +2049,8 @@
             src.divIndex = randPick([0, 1, 2, 3, 4]); // slow musical 4 Bar .. 1/2
             src.wave = randPick(['sine', 'tri']);
           } else if (src.kind === 'rnd') {
-            src.divIndex = randPick([1, 2, 4, 6]);
-            src.slew = parseFloat(randRange(0.60, 0.90).toFixed(2));
+            src.rateHz = parseFloat((0.008 * Math.pow(80, Math.random())).toFixed(3));
+            src.slew = parseFloat(randRange(0.35, 0.85).toFixed(2));
           }
         }
         const depth = (Math.random() < 0.7 ? 1 : -1) * parseFloat(randRange(0.18, 0.44).toFixed(2));
@@ -2488,7 +2530,9 @@
     reverbDamp:      { knob: () => K.revDamp,       min: 1000, max: 16000, apply: v => audio.setReverbParam('dampingHz', v) },
     reverbLowCut:    { knob: () => K.revLowCut,     min: 20,   max: 600,   apply: v => audio.setReverbParam('lowCutHz', v) },
     delaySend:       { knob: () => K.delSend,       min: 0,    max: 0.9,   apply: v => audio.setDelayParam('send', v) },
+    delayMorph:      { knob: () => K.delMorph,      min: 0,    max: 1,     apply: v => audio.setDelayParam('morph', v) },
     delayFeedback:   { knob: () => K.delFeedback,   min: 0,    max: 0.88,  apply: v => audio.setDelayParam('feedback', v) },
+    delayDiffuse:    { knob: () => K.delDiffuse,    min: 0,    max: 1,     apply: v => audio.setDelayParam('diffuse', v) },
     delayTone:       { knob: () => K.delTone,       min: 600,  max: 14000, apply: v => audio.setDelayParam('toneHz', v) },
     delayMod:        { knob: () => K.delMod,        min: 0,    max: 1,     apply: v => audio.setDelayParam('mod', v) }
   };
@@ -2731,19 +2775,26 @@
         ['binary',   'Flip (Hi / Lo)']
       ];
       const distOpts = dists.map(([v, l]) => `<option value="${v}" ${s.dist === v ? 'selected' : ''}>${l}</option>`).join('');
-      const rateLabel = s.syncMode === 'FREE' ? `${(s.rateHz || 0.35).toFixed(2)} Hz` : (window.PolyMod.SYNC_DIVISIONS[s.divIndex]?.label || '1/4');
+      // Logarithmic ultra-slow FREE rate slider: 0.005 Hz (200s = 3.3 min!) .. 6.0 Hz!
+      const RND_MIN_HZ = 0.005;
+      const RND_MAX_HZ = 6.0;
+      const curHz = Math.max(RND_MIN_HZ, Math.min(RND_MAX_HZ, s.rateHz || 0.15));
+      const logPos = Math.log(curHz / RND_MIN_HZ) / Math.log(RND_MAX_HZ / RND_MIN_HZ);
+      const formatRndRate = (hz) => {
+        if (hz < 0.10) return `${Math.round(1 / hz)}s`;
+        if (hz < 1.0)  return `${hz.toFixed(2)} Hz`;
+        return `${hz.toFixed(1)} Hz`;
+      };
       const slewPct = Math.round((s.slew || 0) * 100);
       const swingPct = Math.round((s.swing || 0.5) * 100);
       controlsHtml = `
-        <div class="mod-ctrl-cell" data-help="Randomizer Rate: How often a new random value triggers. Toggle HOST (BPM-synced), INT, or FREE (Hz).">
-          <div class="mod-ctrl-lbl"><span>Rate</span><span id="edRateVal" class="mod-ctrl-val">${rateLabel}</span></div>
+        <div class="mod-ctrl-cell" style="min-width:108px" data-help="Free Randomizer Rate (Ultra-Slow 200s -> Fast 6 Hz): Pure continuous free-running clock for organic, non-repeating ambient evolution!">
+          <div class="mod-ctrl-lbl"><span>Free Rate</span><span id="edRateVal" class="mod-ctrl-val">${formatRndRate(curHz)}</span></div>
           <div class="mod-ctrl-row">
-            <button id="edSyncBtn" class="mod-sync-btn active">${s.syncMode}</button>
-            <select id="edDivSel" style="display:${s.syncMode === 'FREE' ? 'none' : 'inline-block'};width:60px">${divOpts}</select>
-            <input id="edRateHz" type="range" min="0.05" max="8" step="0.05" value="${s.rateHz}" style="display:${s.syncMode === 'FREE' ? 'inline-block' : 'none'};width:64px;accent-color:${s.color}" />
+            <input id="edRndLogRate" type="range" min="0" max="1" step="0.005" value="${logPos.toFixed(3)}" style="width:100%;accent-color:${s.color}" />
           </div>
         </div>
-        <div class="mod-ctrl-cell" data-help="Randomizer Swing: Toggle Swing ON to groove odd/even random steps (50% = jazzy swing, 67% = triplet swing) instead of straight rigid intervals!">
+        <div class="mod-ctrl-cell" data-help="Randomizer Swing: Toggle Swing ON to groove odd/even random steps (50% = jazzy swing, 67% = triplet swing) instead of straight intervals!">
           <div class="mod-ctrl-lbl"><span>Swing</span><span id="edSwingVal" class="mod-ctrl-val">${s.swingOn ? swingPct + '%' : 'Off'}</span></div>
           <div class="mod-ctrl-row">
             <button id="edSwingBtn" class="mod-sync-btn ${s.swingOn ? 'active' : ''}" title="Toggle Randomizer Swing ON/OFF">${s.swingOn ? 'ON' : 'OFF'}</button>
@@ -2825,6 +2876,7 @@
     const edSyncBtn = modEditorPane.querySelector('#edSyncBtn');
     const edDivSel = modEditorPane.querySelector('#edDivSel');
     const edRateHz = modEditorPane.querySelector('#edRateHz');
+    const edRndLogRate = modEditorPane.querySelector('#edRndLogRate');
     const edRateVal = modEditorPane.querySelector('#edRateVal');
     const edWaveSel = modEditorPane.querySelector('#edWaveSel');
     const edDistSel = modEditorPane.querySelector('#edDistSel');
@@ -2854,6 +2906,16 @@
       edRateHz.addEventListener('input', () => {
         s.rateHz = parseFloat(edRateHz.value) || 0.1;
         if (edRateVal) edRateVal.textContent = s.kind === 'density' ? s.rateHz.toFixed(2) : `${s.rateHz.toFixed(2)} Hz`;
+      });
+    }
+    if (edRndLogRate) {
+      edRndLogRate.addEventListener('input', () => {
+        const u = parseFloat(edRndLogRate.value) || 0;
+        const hz = 0.005 * Math.pow(6.0 / 0.005, u);
+        s.rateHz = hz;
+        if (edRateVal) {
+          edRateVal.textContent = hz < 0.10 ? `${Math.round(1 / hz)}s` : (hz < 1.0 ? `${hz.toFixed(2)} Hz` : `${hz.toFixed(1)} Hz`);
+        }
       });
     }
     if (edWaveSel) edWaveSel.addEventListener('change', () => { s.wave = edWaveSel.value; });
@@ -3254,10 +3316,26 @@
     });
   });
 
-  // Delay selects + Delay Etching Style Audition Toggle (Style A: Echo Trails vs Style B: Wave Corridor)
+  // Delay selects (Period A + Period B), X-Fade/Glide Transition & Delay Etching Style Toggle
   document.getElementById('delModeSelect').addEventListener('change', (e) => audio.setDelayParam('mode', e.target.value));
   document.getElementById('delDivL').addEventListener('change', (e) => audio.setDelayParam('divL', parseFloat(e.target.value)));
   document.getElementById('delDivR').addEventListener('change', (e) => audio.setDelayParam('divR', parseFloat(e.target.value)));
+  const delDivBL = document.getElementById('delDivBL');
+  const delDivBR = document.getElementById('delDivBR');
+  const btnDelayTransition = document.getElementById('btnDelayTransition');
+  if (delDivBL) delDivBL.addEventListener('change', (e) => audio.setDelayParam('divBL', parseFloat(e.target.value)));
+  if (delDivBR) delDivBR.addEventListener('change', (e) => audio.setDelayParam('divBR', parseFloat(e.target.value)));
+  if (btnDelayTransition) {
+    btnDelayTransition.addEventListener('click', () => {
+      const next = audio.delayParams.transition === 'glide' ? 'xfade' : 'glide';
+      audio.setDelayParam('transition', next);
+      btnDelayTransition.textContent = next === 'glide' ? 'Glide' : 'X-Fade';
+      btnDelayTransition.classList.toggle('active', next === 'xfade');
+      showToast(next === 'xfade'
+        ? 'Delay Morph: Clean X-Fade (zero pitch wobble between Time A ↔ B)'
+        : 'Delay Morph: Analog Tape Glide (silky pitch-bending time sweeps!)');
+    });
+  }
   const btnDelayArtStyle = document.getElementById('btnDelayArtStyle');
   if (btnDelayArtStyle && dockArt) {
     btnDelayArtStyle.addEventListener('click', () => {

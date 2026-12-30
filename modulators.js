@@ -72,7 +72,9 @@
     { id: 'reverbLowCut',    label: 'Rev LowCut',      group: 'Reverb' },
     // Delay
     { id: 'delaySend',       label: 'Del Send',        group: 'Delay' },
+    { id: 'delayMorph',      label: 'Del Morph',       group: 'Delay' },
     { id: 'delayFeedback',   label: 'Del Fb',          group: 'Delay' },
+    { id: 'delayDiffuse',    label: 'Del Diffuse',     group: 'Delay' },
     { id: 'delayTone',       label: 'Del Tone',        group: 'Delay' },
     { id: 'delayMod',        label: 'Del Drift',       group: 'Delay' },
     // Stage Special
@@ -137,9 +139,9 @@
           kind: 'rnd',
           color: '#34d399',
           enabled: true,
-          syncMode: 'HOST',
-          divIndex: 7,        // '1/4'
-          rateHz: 0.65,
+          syncMode: 'FREE',   // Pure free-running randomizer (0.005 Hz = 200s .. 6.0 Hz!)
+          divIndex: 7,
+          rateHz: 0.45,
           dist: 'brownian',   // 'brownian' | 'gaussian' | 'uniform' | 'binary'
           swingOn: false,
           swing: 0.50,        // 0..0.75 (0 = straight, 0.50 = jazzy swing, 0.67 = triplet swing)
@@ -160,13 +162,35 @@
           color: '#f472b6',
           enabled: true,
           syncMode: 'FREE',
-          divIndex: 4,        // '1/2'
-          rateHz: 0.38,
+          divIndex: 4,
+          rateHz: 0.14,       // ~7s per step
           dist: 'uniform',
           swingOn: false,
           swing: 0.55,
           bipolar: true,
           slew: 0.45,
+          phase: 0,
+          lastStep: -1,
+          targetVal: 0,
+          curVal: 0,
+          value: 0,
+          history: new Float32Array(72)
+        },
+        {
+          id: 'rnd3',
+          name: 'RND 3',
+          short: 'RND 3',
+          kind: 'rnd',
+          color: '#fb923c',
+          enabled: true,
+          syncMode: 'FREE',
+          divIndex: 2,
+          rateHz: 0.03,       // ~33s ultra-slow ambient evolution!
+          dist: 'brownian',
+          swingOn: false,
+          swing: 0.50,
+          bipolar: true,
+          slew: 0.68,
           phase: 0,
           lastStep: -1,
           targetVal: 0,
@@ -310,8 +334,8 @@
     }
 
     _cyclesPerSec(s, bpm, playing) {
-      if (s.syncMode === 'FREE') {
-        return Math.max(0.015, s.rateHz || 0.15);
+      if (s.kind === 'rnd' || s.syncMode === 'FREE') {
+        return Math.max(0.004, s.rateHz || 0.15);
       }
       if (s.syncMode === 'HOST' && !playing) {
         return 0;
@@ -441,7 +465,7 @@
           const s = this.getSource(sd.id);
           if (!s) continue;
           if (sd.enabled !== undefined) s.enabled = !!sd.enabled;
-          if (sd.syncMode !== undefined) s.syncMode = sd.syncMode;
+          if (sd.syncMode !== undefined) s.syncMode = s.kind === 'rnd' ? 'FREE' : sd.syncMode;
           if (sd.divIndex !== undefined) s.divIndex = sd.divIndex;
           if (sd.rateHz !== undefined) s.rateHz = sd.rateHz;
           if (sd.wave !== undefined) s.wave = sd.wave;
