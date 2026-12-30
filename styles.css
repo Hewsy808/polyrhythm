@@ -119,10 +119,11 @@ html, body {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 9px;
+  background: linear-gradient(180deg, rgba(12, 19, 36, 0.90) 0%, rgba(7, 11, 22, 0.92) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 10px;
   padding: 2px 4px;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45), 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .preset-pill select {
@@ -237,43 +238,47 @@ html, body {
 }
 
 .pill-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: rgba(30, 41, 59, 0.72);
+  background: linear-gradient(180deg, rgba(35, 48, 70, 0.80) 0%, rgba(18, 26, 44, 0.88) 100%);
   color: var(--text);
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  border: 1px solid rgba(148, 163, 184, 0.26);
   border-radius: 9px;
   padding: 6px 12px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 6px rgba(0, 0, 0, 0.32);
   transition: all 0.15s ease;
   white-space: nowrap;
 }
 
 .pill-btn:hover {
-  background: rgba(51, 65, 85, 0.85);
-  border-color: rgba(148, 163, 184, 0.45);
+  background: linear-gradient(180deg, rgba(48, 66, 94, 0.90) 0%, rgba(25, 36, 58, 0.92) 100%);
+  border-color: rgba(125, 211, 252, 0.50);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 10px rgba(56, 189, 248, 0.18);
 }
 
 .pill-btn.primary {
-  background: linear-gradient(135deg, #0284c7 0%, #6366f1 100%);
-  border-color: rgba(125, 211, 252, 0.55);
+  background: linear-gradient(180deg, #0ea5e9 0%, #4f46e5 100%);
+  border-color: rgba(125, 211, 252, 0.65);
   color: #fff;
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 0 18px rgba(56, 189, 248, 0.34);
 }
 
 .pill-btn.primary.playing {
-  background: linear-gradient(135deg, #0ea5e9 0%, #34d399 100%);
-  box-shadow: 0 0 20px rgba(52, 211, 153, 0.35);
+  background: linear-gradient(180deg, #38bdf8 0%, #10b981 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 0 22px rgba(52, 211, 153, 0.42);
 }
 
 .pill-btn.active {
-  background: rgba(56, 189, 248, 0.22);
-  border-color: rgba(56, 189, 248, 0.65);
-  color: #e0f2fe;
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.30) 0%, rgba(14, 116, 144, 0.26) 100%);
+  border-color: rgba(56, 189, 248, 0.78);
+  color: #f0f9ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 14px rgba(56, 189, 248, 0.28);
 }
 
 .pill-btn.danger {
@@ -301,15 +306,26 @@ html, body {
 }
 
 select, input[type="number"] {
-  background: rgba(15, 23, 42, 0.78);
+  background: linear-gradient(180deg, rgba(13, 21, 38, 0.90) 0%, rgba(7, 12, 24, 0.92) 100%);
   color: var(--text);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 8px;
   padding: 4px 8px;
   font-size: 12px;
   outline: none;
   cursor: pointer;
   white-space: nowrap;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: border-color 0.14s, box-shadow 0.14s;
+}
+
+select:hover, input[type="number"]:hover {
+  border-color: rgba(125, 211, 252, 0.45);
+}
+
+select option {
+  background: #0b1122;
+  color: #e2e8f0;
 }
 
 #scaleSelect {
@@ -518,14 +534,33 @@ input[type="number"] {
   right: 14px;
   bottom: 12px;
   z-index: 20;
-  background: var(--glass-strong);
+  background: rgba(7, 11, 22, 0.80);
   backdrop-filter: blur(22px) saturate(145%);
   -webkit-backdrop-filter: blur(22px) saturate(145%);
-  border: 1px solid var(--glass-border);
+  border: 1px solid rgba(148, 163, 184, 0.22);
   border-radius: 16px;
-  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55), inset 0 1px 0 var(--glass-highlight);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   overflow: hidden;
   transition: opacity 0.28s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Transparent animated greyscale fine-line etching layer behind all dock panels */
+.dock-etching-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.95;
+}
+
+.dock-tabs,
+.pigments-mod-strip,
+.dock-panels,
+.help-ticker {
+  position: relative;
+  z-index: 2;
 }
 
 .dock-tabs {
@@ -533,6 +568,7 @@ input[type="number"] {
   align-items: center;
   gap: 4px;
   padding: 6px 12px 0 12px;
+  background: rgba(5, 9, 19, 0.42);
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
 
@@ -1168,36 +1204,56 @@ input[type="number"] {
   display: flex;
 }
 
-/* Mode Selector Pills (Apparatus Tab) */
+/* Mode Selector Pills (Recessed Beveled Glass Bay) */
 .mode-pills {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  max-width: 315px;
+  max-width: 325px;
+  padding: 5px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(4, 7, 16, 0.62) 0%, rgba(10, 16, 30, 0.48) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 .mode-pill {
+  position: relative;
   padding: 5px 10px;
   border-radius: 8px;
-  background: rgba(15, 23, 42, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: linear-gradient(180deg, rgba(24, 34, 54, 0.78) 0%, rgba(13, 20, 36, 0.86) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.20);
   color: #cbd5e1;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 4px rgba(0, 0, 0, 0.28);
   transition: all 0.14s ease;
 }
 
 .mode-pill:hover {
-  border-color: rgba(56, 189, 248, 0.5);
+  border-color: rgba(56, 189, 248, 0.55);
   color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 0 10px rgba(56, 189, 248, 0.18);
 }
 
 .mode-pill.active {
-  background: rgba(56, 189, 248, 0.22);
-  border-color: var(--cyan);
-  color: #e0f2fe;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.22);
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.28) 0%, rgba(14, 116, 144, 0.22) 100%);
+  border-color: rgba(56, 189, 248, 0.85);
+  color: #f0f9ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 14px rgba(56, 189, 248, 0.30);
+}
+
+.mode-pill.active::after {
+  content: '';
+  position: absolute;
+  left: 24%;
+  right: 24%;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 999px;
+  background: #38bdf8;
+  box-shadow: 0 0 7px #38bdf8;
 }
 
 .knob-row {
@@ -1233,17 +1289,38 @@ input[type="number"] {
   touch-action: none;
 }
 
+.knob-well {
+  fill: rgba(2, 5, 12, 0.72);
+  stroke: rgba(255, 255, 255, 0.05);
+  stroke-width: 0.9;
+}
+
+.knob-bevel {
+  fill: url(#polyKnobBevel);
+  stroke: rgba(0, 0, 0, 0.65);
+  stroke-width: 0.8;
+}
+
 .knob-cap {
-  fill: url(#knobGrad);
-  fill: #0f172a;
-  stroke: rgba(148, 163, 184, 0.26);
-  stroke-width: 1.5;
+  fill: url(#polyKnobDome);
+  stroke: rgba(255, 255, 255, 0.11);
+  stroke-width: 0.9;
+}
+
+.knob-core-glow {
+  fill: none;
+  stroke-width: 1.25;
+  pointer-events: none;
+}
+
+.knob-tip-dot {
+  pointer-events: none;
 }
 
 .knob-track {
   fill: none;
-  stroke: rgba(148, 163, 184, 0.2);
-  stroke-width: 3.6;
+  stroke: rgba(148, 163, 184, 0.18);
+  stroke-width: 3.8;
   stroke-linecap: round;
 }
 

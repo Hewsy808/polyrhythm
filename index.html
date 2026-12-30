@@ -11,9 +11,28 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Polyrhythm — Kinetic Generative Instrument</title>
-  <link rel="stylesheet" href="styles.css?v=21" />
+  <link rel="stylesheet" href="styles.css?v=22" />
 </head>
 <body>
+  <!-- Shared 3D Matte-Anodized Knob Gradients & Grounded Drop Shadow -->
+  <svg width="0" height="0" style="position:absolute;pointer-events:none">
+    <defs>
+      <filter id="polyKnobShadow" x="-35%" y="-35%" width="170%" height="185%">
+        <feDropShadow dx="0" dy="3.2" stdDeviation="2.5" flood-color="#000000" flood-opacity="0.72" />
+      </filter>
+      <linearGradient id="polyKnobBevel" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#475569" stop-opacity="0.92" />
+        <stop offset="48%" stop-color="#1e293b" stop-opacity="0.96" />
+        <stop offset="100%" stop-color="#020617" stop-opacity="1" />
+      </linearGradient>
+      <radialGradient id="polyKnobDome" cx="34%" cy="28%" r="74%">
+        <stop offset="0%" stop-color="#334155" stop-opacity="1" />
+        <stop offset="42%" stop-color="#131c31" stop-opacity="1" />
+        <stop offset="86%" stop-color="#080d1a" stop-opacity="1" />
+        <stop offset="100%" stop-color="#02040a" stop-opacity="1" />
+      </radialGradient>
+    </defs>
+  </svg>
   <div id="stageRoot" class="stage-root">
     <!-- Full-Bleed Layered Visual Stage: GPU WebGL2 Fractal + 2D Luminous Kinetic Overlay -->
     <canvas id="fractalCanvas"></canvas>
@@ -119,8 +138,9 @@
       </div>
     </aside>
 
-    <!-- Collapsible Floating Frosted-Glass Bottom Dock (4 Modern Tabs) -->
+    <!-- Collapsible Floating Frosted-Glass Bottom Dock (with Animated Greyscale Etching Backdrop!) -->
     <footer class="hud-bottom-dock">
+      <canvas id="dockEtchingCanvas" class="dock-etching-canvas"></canvas>
       <div class="dock-tabs">
         <button class="tab-btn active" data-tab="apparatus">Apparatus <span class="tab-sub">KINETICS</span></button>
         <button class="tab-btn" data-tab="node">Sound / Node <span id="nodeTabTag" class="tab-sub">CENTER AXIS</span></button>
@@ -348,12 +368,13 @@
     <div id="toast" class="toast"></div>
   </div>
 
-  <script src="audio.js?v=21"></script>
-  <script src="engine.js?v=21"></script>
-  <script src="modulators.js?v=21"></script>
-  <script src="knobs.js?v=21"></script>
-  <script src="presets.js?v=21"></script>
-  <script src="fractal.js?v=21"></script>
-  <script src="ui.js?v=21"></script>
+  <script src="audio.js?v=22"></script>
+  <script src="engine.js?v=22"></script>
+  <script src="modulators.js?v=22"></script>
+  <script src="knobs.js?v=22"></script>
+  <script src="presets.js?v=22"></script>
+  <script src="fractal.js?v=22"></script>
+  <script src="dock_art.js?v=22"></script>
+  <script src="ui.js?v=22"></script>
 </body>
 </html>

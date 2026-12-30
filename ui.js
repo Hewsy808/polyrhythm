@@ -14,8 +14,9 @@
   const canvas = document.getElementById('polyCanvas');
   const ctx = canvas.getContext('2d');
 
-  // GPU WebGL2/WebGL1 Full-Res Fractal Backdrop
+  // GPU WebGL2/WebGL1 Full-Res Fractal Backdrop + Animated Greyscale Dock Etching Art
   const fractal = new window.PolyFractal(fractalCanvas);
+  const dockArt = window.PolyDockArt ? new window.PolyDockArt(document.getElementById('dockEtchingCanvas')) : null;
   const gpuBadge = document.getElementById('gpuBadge');
   if (gpuBadge) {
     gpuBadge.textContent = fractal.isWebGL ? 'GPU WEBGL FRACTAL' : '2D BACKDROP';
@@ -61,6 +62,7 @@
     canvas.height = Math.floor(height * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     fractal.resize(width, height);
+    if (dockArt) dockArt.resize();
     updateStageCenter();
   }
 
@@ -965,6 +967,7 @@
 
       if (triggeredAny) renderMidiLog();
       updateModLiveVisuals();
+      if (dockArt) dockArt.render(rafDt);
 
       const bar = Math.floor(engine.beatPos / 4) + 1;
       const beatInBar = Math.floor(engine.beatPos % 4) + 1;
@@ -992,6 +995,10 @@
   function activateTab(tabName) {
     tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
     tabPanels.forEach(p => p.classList.toggle('active', p.dataset.panel === tabName));
+    if (dockArt) {
+      dockArt.setTab(tabName);
+      dockArt.resize();
+    }
   }
   tabBtns.forEach(b => b.addEventListener('click', () => activateTab(b.dataset.tab)));
 

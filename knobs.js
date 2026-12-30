@@ -82,25 +82,24 @@
       this.assignRingEl.setAttribute('class', 'knob-assign-ring');
       svg.appendChild(this.assignRingEl);
 
-      // Outer metallic cap
-      const bgCircle = document.createElementNS(SVG_NS, 'circle');
-      bgCircle.setAttribute('cx', '30');
-      bgCircle.setAttribute('cy', '30');
-      bgCircle.setAttribute('r', '17.5');
-      bgCircle.setAttribute('class', 'knob-cap');
-      svg.appendChild(bgCircle);
+      // Recessed dark well underneath the 3D knob cap
+      const wellCircle = document.createElementNS(SVG_NS, 'circle');
+      wellCircle.setAttribute('cx', '30');
+      wellCircle.setAttribute('cy', '30');
+      wellCircle.setAttribute('r', '19.5');
+      wellCircle.setAttribute('class', 'knob-well');
+      svg.appendChild(wellCircle);
 
       // Background arc track
       const track = document.createElementNS(SVG_NS, 'path');
-      track.setAttribute('d', describeArc(30, 30, 23.5, START_DEG, END_DEG));
+      track.setAttribute('d', describeArc(30, 30, 23.8, START_DEG, END_DEG));
       track.setAttribute('class', 'knob-track');
       svg.appendChild(track);
 
-      // Active base value glowing arc
+      // Active base value glowing arc (glow scales dynamically with knob push!)
       this.arcEl = document.createElementNS(SVG_NS, 'path');
       this.arcEl.setAttribute('class', 'knob-arc');
       this.arcEl.style.stroke = this.opts.accent;
-      this.arcEl.style.filter = `drop-shadow(0 0 4px ${this.opts.accent})`;
       svg.appendChild(this.arcEl);
 
       // Assigned static depth span arc (shown in Assign Mode for armed source!)
@@ -113,6 +112,32 @@
       this.modArcEl.setAttribute('class', 'knob-mod-arc');
       svg.appendChild(this.modArcEl);
 
+      // Machined 3D beveled outer bezel rim
+      const bevelCircle = document.createElementNS(SVG_NS, 'circle');
+      bevelCircle.setAttribute('cx', '30');
+      bevelCircle.setAttribute('cy', '30');
+      bevelCircle.setAttribute('r', '17.6');
+      bevelCircle.setAttribute('class', 'knob-bevel');
+      bevelCircle.setAttribute('filter', 'url(#polyKnobShadow)');
+      svg.appendChild(bevelCircle);
+
+      // 3D Satin Matte-Anodized Metallic Dome Cap
+      const bgCircle = document.createElementNS(SVG_NS, 'circle');
+      bgCircle.setAttribute('cx', '30');
+      bgCircle.setAttribute('cy', '30');
+      bgCircle.setAttribute('r', '16.0');
+      bgCircle.setAttribute('class', 'knob-cap');
+      svg.appendChild(bgCircle);
+
+      // Subtle push-responsive luminous inner aura ring on the dome!
+      this.coreGlowEl = document.createElementNS(SVG_NS, 'circle');
+      this.coreGlowEl.setAttribute('cx', '30');
+      this.coreGlowEl.setAttribute('cy', '30');
+      this.coreGlowEl.setAttribute('r', '14.2');
+      this.coreGlowEl.setAttribute('class', 'knob-core-glow');
+      this.coreGlowEl.style.stroke = this.opts.accent;
+      svg.appendChild(this.coreGlowEl);
+
       // Pointer indicator line inside cap
       this.ptrEl = document.createElementNS(SVG_NS, 'line');
       this.ptrEl.setAttribute('x1', '30');
@@ -122,6 +147,13 @@
       this.ptrEl.setAttribute('class', 'knob-pointer');
       this.ptrEl.style.stroke = this.opts.accent;
       svg.appendChild(this.ptrEl);
+
+      // Glowing indicator jewel dot right at the pointer tip
+      this.tipDotEl = document.createElementNS(SVG_NS, 'circle');
+      this.tipDotEl.setAttribute('r', '1.8');
+      this.tipDotEl.setAttribute('class', 'knob-tip-dot');
+      this.tipDotEl.style.fill = '#ffffff';
+      svg.appendChild(this.tipDotEl);
 
       const lbl = document.createElement('div');
       lbl.className = 'knob-label';
@@ -241,25 +273,49 @@
     _render() {
       const n = Math.max(0, Math.min(1, this._norm(this.value)));
       const deg = START_DEG + n * SWEEP_DEG;
+      // Push-responsive glow intensity: 0 at rest -> 1 at full push (or full +/- deflection on bipolar knobs!)
+      const push = this.opts.bipolar ? Math.abs(n * 2 - 1) : n;
 
       if (this.opts.bipolar) {
         const mid = 0;
         const dStr = deg >= mid
-          ? describeArc(30, 30, 23.5, mid, deg)
-          : describeArc(30, 30, 23.5, deg, mid);
+          ? describeArc(30, 30, 23.8, mid, deg)
+          : describeArc(30, 30, 23.8, deg, mid);
         this.arcEl.setAttribute('d', dStr);
       } else {
-        this.arcEl.setAttribute('d', describeArc(30, 30, 23.5, START_DEG, deg));
+        this.arcEl.setAttribute('d', describeArc(30, 30, 23.8, START_DEG, deg));
       }
 
-      const tip = polarToCartesian(30, 30, 14.5, deg);
-      const base = polarToCartesian(30, 30, 5.5, deg);
+      // Dynamic luminous glow scaling cleanly as the knob is pushed higher!
+      const glowR = (2.0 + push * 9.5).toFixed(1);
+      const glowR2 = (0.8 + push * 4.5).toFixed(1);
+      this.arcEl.style.strokeWidth = (3.3 + push * 1.15).toFixed(2);
+      this.arcEl.style.filter = push > 0.04
+        ? `drop-shadow(0 0 ${glowR2}px #ffffff) drop-shadow(0 0 ${glowR}px ${this.opts.accent})`
+        : `drop-shadow(0 0 1.5px ${this.opts.accent})`;
+
+      if (this.coreGlowEl) {
+        this.coreGlowEl.style.opacity = (0.06 + push * 0.48).toFixed(2);
+        this.coreGlowEl.style.filter = push > 0.15 ? `drop-shadow(0 0 ${(2 + push * 6).toFixed(1)}px ${this.opts.accent})` : 'none';
+      }
+
+      const tip = polarToCartesian(30, 30, 13.6, deg);
+      const base = polarToCartesian(30, 30, 4.8, deg);
       this.ptrEl.setAttribute('x1', base.x.toFixed(2));
       this.ptrEl.setAttribute('y1', base.y.toFixed(2));
       this.ptrEl.setAttribute('x2', tip.x.toFixed(2));
       this.ptrEl.setAttribute('y2', tip.y.toFixed(2));
+      this.ptrEl.style.filter = `drop-shadow(0 0 ${(1.5 + push * 5.5).toFixed(1)}px ${this.opts.accent})`;
+
+      if (this.tipDotEl) {
+        this.tipDotEl.setAttribute('cx', tip.x.toFixed(2));
+        this.tipDotEl.setAttribute('cy', tip.y.toFixed(2));
+        this.tipDotEl.setAttribute('r', (1.35 + push * 0.85).toFixed(2));
+        this.tipDotEl.style.opacity = (0.45 + push * 0.55).toFixed(2);
+      }
 
       this.valEl.textContent = this.opts.format(this.value);
+      this.valEl.style.textShadow = push > 0.2 ? `0 0 ${(push * 10).toFixed(1)}px ${this.opts.accent}` : 'none';
     }
 
     _bindEvents() {
