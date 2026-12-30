@@ -195,6 +195,12 @@
       this.voiceBus = this.ctx.createGain();
       this.voiceBus.gain.value = 1.0;
 
+      // Pre-cached short white-noise buffer for acoustic hammer thump, flute breath & cello bow rosin
+      const nLen = Math.floor(this.ctx.sampleRate * 0.45);
+      this._noiseBuf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+      const nData = this._noiseBuf.getChannelData(0);
+      for (let i = 0; i < nLen; i++) nData[i] = Math.random() * 2 - 1;
+
       // Dry path
       this.voiceBus.connect(this.dryGain);
       this.dryGain.connect(this.limiter);
@@ -1212,17 +1218,21 @@
       const orbNorm = evt.orbNorm !== undefined ? evt.orbNorm : 0.5;
 
       switch (synthType) {
-        case 'warmfm':    this._playWarmFM(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'lush':      this._playLushSpectrum(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'prophet':   this._playProphetPad(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'kalimba':   this._playKalimba(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'feltpiano': this._playFeltPiano(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'handpan':   this._playHandpan(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'starbell':  this._playStarlightBell(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'celesta':   this._playSoftCelesta(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'nylon':     this._playWarmNylon(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        case 'marimba':   this._playVelvetMarimba(t, freq, vel, timbreJitter, orbNorm, panner); break;
-        default:          this._playWarmFM(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'warmfm':     this._playWarmFM(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'lush':       this._playLushSpectrum(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'prophet':    this._playProphetPad(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'kalimba':    this._playKalimba(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'feltpiano':  this._playFeltPiano(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'handpan':    this._playHandpan(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'starbell':   this._playStarlightBell(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'celesta':    this._playSoftCelesta(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'nylon':      this._playWarmNylon(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'bowedcello': this._playBowedCello(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'airflute':   this._playAirFlute(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'glassbow':   this._playCrystalBowl(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'koto':       this._playPluckedKoto(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'marimba':    this._playKalimba(t, freq, vel, timbreJitter, orbNorm, panner); break; // legacy alias
+        default:           this._playWarmFM(t, freq, vel, timbreJitter, orbNorm, panner); break;
       }
     }
 
@@ -1260,76 +1270,68 @@
       src.stop(t + dur + 0.05);
     }
 
-    // 0. Lush Per-Orb Evolving Synth (restored original sparkling resonant spectrum + subtle bass balance!)
-    // orbNorm: 0 (top/highest pendulum) -> 1 (bottom/lowest pendulum, warm C2 bass anchor)
+    // 0. Lush Analog Synth (Creamy Juno/OB-6 inspired warm analog polysynth built to swim into deep reverb!)
     _playLushSpectrum(t, freq, vel, timbreJitter, orbNorm, dest) {
       const oscA = this.ctx.createOscillator();
       const oscB = this.ctx.createOscillator();
-      const oscHarm = this.ctx.createOscillator();
-      const filter = this.ctx.createBiquadFilter();
-      const harmGain = this.ctx.createGain();
+      const oscSub = this.ctx.createOscillator();
+      const filter1 = this.ctx.createBiquadFilter();
+      const filter2 = this.ctx.createBiquadFilter();
+      const subGain = this.ctx.createGain();
       const env = this.ctx.createGain();
 
-      // Smooth timbre morph across the vertical pendulum array:
-      // Bottom orbs (orbNorm near 1, warm bass): rich sub-sine + gentle octave/analog warmth
-      // Mid orbs: lush detuned triangle/saw + warm 5th/octave bloom
-      // Top orbs (orbNorm near 0, highs): airy crystalline sine/triangle + shimmering overtone
-      const brightness = 1 - orbNorm;
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      const brightness = 1 - norm;
       const isDeepBass = freq < 95;
+      const tNorm = (timbreJitter + 1) * 0.5; // 0 (velvet dark analog) .. 1 (open warm brass sheen)
 
-      oscA.type = isDeepBass ? 'sine' : (orbNorm < 0.35 ? 'sine' : (orbNorm < 0.72 ? 'triangle' : 'sawtooth'));
-      oscB.type = isDeepBass ? 'triangle' : (orbNorm < 0.5 ? 'triangle' : 'sine');
-      oscHarm.type = 'sine';
+      // Classic warm analog saw + triangle + fundamental sub-oscillator
+      oscA.type = 'sawtooth';
+      oscB.type = isDeepBass ? 'triangle' : 'sawtooth';
+      oscSub.type = 'sine';
 
-      const detuneCents = isDeepBass ? 3 : (4 + orbNorm * 9);
+      const detuneCents = isDeepBass ? 2.5 : (4.5 + tNorm * 3.5);
       oscA.frequency.setValueAtTime(freq * Math.pow(2, -detuneCents / 1200), t);
       oscB.frequency.setValueAtTime(freq * Math.pow(2, detuneCents / 1200), t);
+      oscSub.frequency.setValueAtTime(isDeepBass ? freq : freq * 0.5, t);
+      subGain.gain.setValueAtTime(isDeepBass ? 0.42 : (0.20 + norm * 0.14), t);
 
-      // Give deep bass a warm 2x octave overtone; upper/mid orbs shimmer with 2x / 3x / warm 5th (1.5x)
-      const harmMult = isDeepBass ? 2.0 : (orbNorm < 0.3 ? 2.0 : (orbNorm < 0.65 ? 3.0 : 1.5));
-      oscHarm.frequency.setValueAtTime(freq * harmMult, t);
-      const tNorm = (timbreJitter + 1) * 0.5; // 0 (velvet dark) .. 0.5 (neutral) .. 1 (crystalline bright)
-      const harmLevel = isDeepBass
-        ? (0.14 + tNorm * 0.28)
-        : (0.02 + brightness * 0.12 + tNorm * 0.20);
-      harmGain.gain.setValueAtTime(harmLevel, t);
-
-      // Warm resonant lowpass envelope that responds clearly to Timbre Rand!
-      filter.type = 'lowpass';
-      const cutMult = Math.pow(2.2, timbreJitter * 1.45); // ~0.32x darker <-> ~3.1x brighter!
-      const baseCut = (isDeepBass
-        ? Math.max(180, freq * 4.2)
-        : freq * (2.2 + brightness * 4.2)) * cutMult;
-      const peakCut = Math.max(180, Math.min(11000, baseCut));
-      const restCut = Math.max(110, freq * (isDeepBass ? 2.0 : (1.1 + brightness * 0.95)) * (0.65 + tNorm * 0.7));
-      filter.frequency.setValueAtTime(restCut, t);
-      filter.frequency.linearRampToValueAtTime(peakCut, t + 0.025 + orbNorm * 0.045);
-      filter.frequency.exponentialRampToValueAtTime(restCut, t + 1.3 + orbNorm * 0.7);
-      filter.Q.setValueAtTime(isDeepBass ? 1.2 : (1.1 + brightness * 1.4 + tNorm * 0.8), t);
-
-      // Crisp-velvet attack + glowing decay with subtle bass weight so highs never overpower lows
-      const attack = 0.012 + orbNorm * 0.030;
+      // Creamy cascaded 24dB/oct analog lowpass bloom with expressive Timbre Rand cutoff & resonance!
+      const cutMult = Math.pow(2.4, timbreJitter * 1.4);
+      const startCut = Math.max(150, Math.min(1400, freq * (1.2 + tNorm * 0.55)));
+      const peakCut = Math.max(220, Math.min(6800, freq * (2.6 + brightness * 2.2) * cutMult));
+      const restCut = Math.max(130, Math.min(1350, freq * (1.15 + brightness * 0.55) * (0.7 + tNorm * 0.6)));
       const sm = this._noteSustainMult || 1.0;
-      const decay = (1.45 + orbNorm * 1.05) * sm;
-      const registerTilt = 0.84 + orbNorm * 0.30;
-      const level = vel * (isDeepBass ? 0.44 : 0.28) * registerTilt;
+      const decay = (1.85 + norm * 1.05) * sm;
+
+      for (const flt of [filter1, filter2]) {
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(startCut, t);
+        flt.frequency.linearRampToValueAtTime(peakCut, t + 0.048 + norm * 0.045);
+        flt.frequency.exponentialRampToValueAtTime(restCut, t + decay * 0.85);
+      }
+      filter1.Q.setValueAtTime(1.25 + tNorm * 1.45, t);
+      filter2.Q.setValueAtTime(0.75 + tNorm * 0.45, t);
+
+      const attack = 0.032 + norm * 0.038;
+      const registerTilt = 0.84 + norm * 0.30;
+      const level = vel * (isDeepBass ? 0.34 : 0.23) * registerTilt;
       env.gain.setValueAtTime(0.0001, t);
       env.gain.linearRampToValueAtTime(level, t + attack);
       env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
 
-      oscA.connect(filter);
-      oscB.connect(filter);
-      oscHarm.connect(harmGain);
-      harmGain.connect(filter);
-      filter.connect(env);
+      oscA.connect(filter1);
+      oscB.connect(filter1);
+      oscSub.connect(subGain);
+      subGain.connect(filter1);
+      filter1.connect(filter2);
+      filter2.connect(env);
       env.connect(dest);
 
-      oscA.start(t);
-      oscB.start(t);
-      oscHarm.start(t);
-      oscA.stop(t + decay + 0.06);
-      oscB.stop(t + decay + 0.06);
-      oscHarm.stop(t + decay + 0.06);
+      oscA.start(t); oscB.start(t); oscSub.start(t);
+      oscA.stop(t + decay + 0.08);
+      oscB.stop(t + decay + 0.08);
+      oscSub.stop(t + decay + 0.08);
     }
 
     // 0a. Silky Analog Pad (Rebuilt Prophet-inspired warm pad — ZERO chorusy wobble or mono phase-cancellation!)
@@ -1598,46 +1600,300 @@
       body.stop(t + decay + 0.05); tine.stop(t + 0.28);
     }
 
-    // 7. Felt Soft Piano (intimate studio felt hammer warmth — Nils Frahm style!)
+    // 7. Studio Grand Piano (Natural acoustic 3-string stretched-partial grand + felt hammer strike + soundboard body!)
     _playFeltPiano(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const tNorm = (timbreJitter + 1) * 0.5;
+      const sm = this._noteSustainMult || 1.0;
+      // Real acoustic piano register scaling: lower strings sing long, top treble decays crisper!
+      const pitchFactor = Math.max(0.45, Math.min(1.65, Math.pow(261.6 / Math.max(40, freq), 0.36)));
+      const decay = Math.max(0.55, 2.35 * pitchFactor * sm);
+      const tilt = 0.80 + (orbNorm !== undefined ? orbNorm : 0.5) * 0.34;
+
+      // Soundboard resonance + dynamic hammer brightness lowpass
+      const bodyEq = this.ctx.createBiquadFilter();
+      bodyEq.type = 'peaking';
+      bodyEq.frequency.setValueAtTime(245, t);
+      bodyEq.Q.setValueAtTime(1.1, t);
+      bodyEq.gain.setValueAtTime(3.2, t);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      const velBright = 0.65 + Math.min(1.0, vel) * 0.85;
+      const peakCut = Math.max(360, Math.min(10500, freq * (4.6 * velBright) * Math.pow(2.1, timbreJitter * 1.15)));
+      const tailCut = Math.max(200, Math.min(3400, freq * (1.45 + tNorm * 0.65)));
+      lp.frequency.setValueAtTime(peakCut, t);
+      lp.frequency.exponentialRampToValueAtTime(tailCut, t + Math.min(1.4, decay * 0.55));
+      lp.Q.setValueAtTime(0.65, t);
+
+      // Two-stage acoustic grand envelope: crisp hammer strike -> warm singing soundboard sustain
+      const masterEnv = this.ctx.createGain();
+      const peakLvl = vel * 0.38 * tilt;
+      masterEnv.gain.setValueAtTime(0.0001, t);
+      masterEnv.gain.linearRampToValueAtTime(peakLvl, t + 0.0045);
+      masterEnv.gain.exponentialRampToValueAtTime(Math.max(0.0002, peakLvl * 0.54), t + 0.16);
+      masterEnv.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      // 3-string unison + authentic stretched piano partials (inharmonicity B gives unmistakable grand realism!)
+      const partialSpecs = [
+        { type: 'triangle', mult: 0.9992, gain: 0.52, dur: decay },
+        { type: 'sine',     mult: 1.0009, gain: 0.44, dur: decay },
+        { type: 'sine',     mult: 2.0008, gain: 0.24 + tNorm * 0.16, dur: decay * 0.72 },
+        { type: 'sine',     mult: 3.0026, gain: 0.10 + tNorm * 0.14, dur: decay * 0.46 },
+        { type: 'sine',     mult: 4.0065, gain: 0.04 + tNorm * 0.10, dur: Math.min(0.45, decay * 0.25) }
+      ];
+
+      for (const ps of partialSpecs) {
+        const pf = freq * ps.mult;
+        if (pf > 14000) continue;
+        const osc = this.ctx.createOscillator();
+        const pg = this.ctx.createGain();
+        osc.type = ps.type;
+        osc.frequency.setValueAtTime(pf, t);
+        pg.gain.setValueAtTime(ps.gain, t);
+        if (ps.dur < decay * 0.9) {
+          pg.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.06, ps.dur));
+        }
+        osc.connect(pg);
+        pg.connect(bodyEq);
+        osc.start(t);
+        osc.stop(t + ps.dur + 0.05);
+      }
+
+      // Authentic soft felt-hammer wood knock transient (~18ms)
+      if (this._noiseBuf) {
+        const hSrc = this.ctx.createBufferSource();
+        hSrc.buffer = this._noiseBuf;
+        const hBp = this.ctx.createBiquadFilter();
+        hBp.type = 'bandpass';
+        hBp.frequency.setValueAtTime(Math.max(420, Math.min(3800, freq * 2.4)), t);
+        hBp.Q.setValueAtTime(1.8, t);
+        const hEnv = this.ctx.createGain();
+        hEnv.gain.setValueAtTime(0.0001, t);
+        hEnv.gain.linearRampToValueAtTime(vel * (0.09 + tNorm * 0.08), t + 0.0025);
+        hEnv.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+        hSrc.connect(hBp);
+        hBp.connect(hEnv);
+        hEnv.connect(lp);
+        hSrc.start(t);
+        hSrc.stop(t + 0.03);
+      }
+
+      bodyEq.connect(lp);
+      lp.connect(masterEnv);
+      masterEnv.connect(dest);
+    }
+
+    // 7a. Bowed Cello / Warm Strings (Acoustic wooden cello body formants + slow bow swell + expressive vibrato!)
+    _playBowedCello(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const tNorm = (timbreJitter + 1) * 0.5;
+      const sm = this._noteSustainMult || 1.0;
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      const decay = (2.6 + norm * 0.9) * sm;
+      const attack = Math.min(0.42, (0.20 + norm * 0.10) * Math.min(1.2, Math.max(0.45, sm)));
+
       const o1 = this.ctx.createOscillator();
       const o2 = this.ctx.createOscillator();
-      const o3 = this.ctx.createOscillator();
-      const filter = this.ctx.createBiquadFilter();
-      const o3Gain = this.ctx.createGain();
+      o1.type = 'sawtooth';
+      o2.type = 'sawtooth';
+      o1.frequency.setValueAtTime(freq * Math.pow(2, -4.5 / 1200), t);
+      o2.frequency.setValueAtTime(freq * Math.pow(2, 4.5 / 1200), t);
+
+      // Gentle expressive vibrato fading in after bow catches the string
+      const vib = this.ctx.createOscillator();
+      const vibG = this.ctx.createGain();
+      vib.type = 'sine';
+      vib.frequency.setValueAtTime(4.8 + tNorm * 0.7, t);
+      vibG.gain.setValueAtTime(0.0001, t);
+      vibG.gain.linearRampToValueAtTime(freq * 0.0055, t + Math.min(0.8, decay * 0.45));
+      vib.connect(vibG);
+      vibG.connect(o1.frequency);
+      vibG.connect(o2.frequency);
+
+      // Dual acoustic wooden cello body formants (235 Hz belly + 590 Hz bridge warmth)
+      const fBody1 = this.ctx.createBiquadFilter();
+      fBody1.type = 'peaking';
+      fBody1.frequency.setValueAtTime(235, t);
+      fBody1.Q.setValueAtTime(1.6, t);
+      fBody1.gain.setValueAtTime(5.0, t);
+
+      const fBody2 = this.ctx.createBiquadFilter();
+      fBody2.type = 'peaking';
+      fBody2.frequency.setValueAtTime(590, t);
+      fBody2.Q.setValueAtTime(1.8, t);
+      fBody2.gain.setValueAtTime(3.2, t);
+
+      // Rosin bow brightness lowpass (Timbre Rand shifts dark cello -> warm sunlit chamber strings!)
+      const bowLp = this.ctx.createBiquadFilter();
+      bowLp.type = 'lowpass';
+      const bowPeak = Math.max(380, Math.min(4800, freq * (2.6 + tNorm * 2.8)));
+      bowLp.frequency.setValueAtTime(Math.max(220, bowPeak * 0.48), t);
+      bowLp.frequency.linearRampToValueAtTime(bowPeak, t + attack * 1.15);
+      bowLp.frequency.exponentialRampToValueAtTime(Math.max(220, bowPeak * 0.55), t + decay);
+      bowLp.Q.setValueAtTime(0.95, t);
+
       const env = this.ctx.createGain();
-
-      o1.type = 'triangle';
-      o2.type = 'sine';
-      o3.type = 'sine';
-      o1.frequency.setValueAtTime(freq * 0.999, t);
-      o2.frequency.setValueAtTime(freq * 1.0015, t);
-      const tNorm = (timbreJitter + 1) * 0.5;
-      o3.frequency.setValueAtTime(freq * 2.0, t);
-      o3Gain.gain.setValueAtTime(0.04 + tNorm * 0.40, t);
-
-      filter.type = 'lowpass';
-      const cut = Math.max(190, Math.min(6200, freq * 3.0 * Math.pow(2.4, timbreJitter * 1.35)));
-      filter.frequency.setValueAtTime(cut, t);
-      filter.frequency.exponentialRampToValueAtTime(Math.max(150, freq * (1.1 + tNorm * 0.65)), t + 1.1);
-      filter.Q.setValueAtTime(0.7, t);
-
-      const tilt = 0.78 + orbNorm * 0.42;
-      const sm = this._noteSustainMult || 1.0;
-      const decay = (1.9 + orbNorm * 0.9) * sm;
+      const tilt = 0.80 + norm * 0.34;
       env.gain.setValueAtTime(0.0001, t);
-      env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + 0.012);
-      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+      env.gain.linearRampToValueAtTime(vel * 0.25 * tilt, t + attack);
+      env.gain.setTargetAtTime(0.0001, t + attack, Math.max(0.18, (decay - attack) * 0.38));
 
-      o1.connect(filter);
-      o2.connect(filter);
-      o3.connect(o3Gain);
-      o3Gain.connect(filter);
-      filter.connect(env);
+      o1.connect(fBody1);
+      o2.connect(fBody1);
+      fBody1.connect(fBody2);
+      fBody2.connect(bowLp);
+      bowLp.connect(env);
       env.connect(dest);
 
-      o1.start(t); o2.start(t); o3.start(t);
-      o1.stop(t + decay + 0.06); o2.stop(t + decay + 0.06); o3.stop(t + decay + 0.06);
+      o1.start(t); o2.start(t); vib.start(t);
+      o1.stop(t + decay + 0.12); o2.stop(t + decay + 0.12); vib.stop(t + decay + 0.12);
+    }
+
+    // 7b. Breathy Bamboo Flute (Expressive shakuhachi / wooden flute with chiffy breath onset & gentle scoop!)
+    _playAirFlute(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const tNorm = (timbreJitter + 1) * 0.5;
+      const sm = this._noteSustainMult || 1.0;
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      // Keep deep notes gently in warm alto flute register if very low
+      const fEff = freq < 110 ? freq * 2.0 : freq;
+      const attack = Math.min(0.24, (0.095 + norm * 0.04) * Math.min(1.2, Math.max(0.45, sm)));
+      const decay = (1.85 + norm * 0.65) * sm;
+
+      const fund = this.ctx.createOscillator();
+      const oct = this.ctx.createOscillator();
+      const octG = this.ctx.createGain();
+      const env = this.ctx.createGain();
+
+      fund.type = 'sine';
+      oct.type = 'sine';
+      // Signature subtle bamboo breath pitch-scoop into the note (-20 cents -> 0 over 55ms!)
+      fund.frequency.setValueAtTime(fEff * 0.988, t);
+      fund.frequency.exponentialRampToValueAtTime(fEff, t + 0.055);
+      oct.frequency.setValueAtTime(Math.min(12000, fEff * 2.0 * 0.988), t);
+      oct.frequency.exponentialRampToValueAtTime(Math.min(12000, fEff * 2.0), t + 0.055);
+
+      // Gentle breath vibrato
+      const vib = this.ctx.createOscillator();
+      const vibG = this.ctx.createGain();
+      vib.type = 'sine';
+      vib.frequency.setValueAtTime(4.6, t);
+      vibG.gain.setValueAtTime(0.0001, t);
+      vibG.gain.linearRampToValueAtTime(fEff * 0.006, t + 0.35);
+      vib.connect(vibG);
+      vibG.connect(fund.frequency);
+
+      octG.gain.setValueAtTime(0.06 + tNorm * 0.24, t);
+      octG.gain.exponentialRampToValueAtTime(0.02 + tNorm * 0.06, t + decay * 0.7);
+
+      const tilt = 0.78 + norm * 0.34;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + attack);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      fund.connect(env);
+      oct.connect(octG); octG.connect(env);
+      env.connect(dest);
+
+      // Filtered airy bamboo breath chiff (bandpass centered at 2x fundamental!)
+      if (this._noiseBuf) {
+        const bSrc = this.ctx.createBufferSource();
+        bSrc.buffer = this._noiseBuf;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(Math.max(450, Math.min(7200, fEff * (1.8 + tNorm * 0.8))), t);
+        bp.Q.setValueAtTime(4.2, t);
+        const bEnv = this.ctx.createGain();
+        bEnv.gain.setValueAtTime(0.0001, t);
+        bEnv.gain.linearRampToValueAtTime(vel * (0.07 + tNorm * 0.11), t + 0.032);
+        bEnv.gain.exponentialRampToValueAtTime(0.0001, t + Math.min(0.32, decay * 0.4));
+        bSrc.connect(bp);
+        bp.connect(bEnv);
+        bEnv.connect(dest);
+        bSrc.start(t);
+        bSrc.stop(t + 0.36);
+      }
+
+      fund.start(t); oct.start(t); vib.start(t);
+      fund.stop(t + decay + 0.06); oct.stop(t + decay + 0.06); vib.stop(t + decay + 0.06);
+    }
+
+    // 7c. Singing Crystal Bowl (Rubbed quartz bowl / glass armonica with serene organic shimmer!)
+    _playCrystalBowl(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const tNorm = (timbreJitter + 1) * 0.5;
+      const sm = this._noteSustainMult || 1.0;
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      const attack = Math.min(0.45, (0.24 + norm * 0.08) * Math.min(1.2, Math.max(0.45, sm)));
+      const decay = (3.3 + norm * 1.1) * sm;
+
+      const o1 = this.ctx.createOscillator();
+      const oBeat = this.ctx.createOscillator();
+      const oRim = this.ctx.createOscillator();
+      const beatG = this.ctx.createGain();
+      const rimG = this.ctx.createGain();
+      const env = this.ctx.createGain();
+
+      o1.type = 'sine';
+      oBeat.type = 'sine';
+      oRim.type = 'sine';
+      o1.frequency.setValueAtTime(freq, t);
+      // Authentic crystal bowl slow shimmer beat (~0.85 Hz acoustic asymmetry!)
+      oBeat.frequency.setValueAtTime(freq + 0.75 + tNorm * 0.55, t);
+      oRim.frequency.setValueAtTime(Math.min(12000, freq * 2.756), t);
+
+      beatG.gain.setValueAtTime(0.46, t);
+      rimG.gain.setValueAtTime(0.02 + tNorm * 0.14, t);
+      rimG.gain.exponentialRampToValueAtTime(0.002, t + Math.max(0.25, decay * 0.55));
+
+      const tilt = 0.74 + norm * 0.36;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.30 * tilt, t + attack);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      o1.connect(env);
+      oBeat.connect(beatG); beatG.connect(env);
+      oRim.connect(rimG); rimG.connect(env);
+      env.connect(dest);
+
+      o1.start(t); oBeat.start(t); oRim.start(t);
+      o1.stop(t + decay + 0.08); oBeat.stop(t + decay + 0.08); oRim.stop(t + decay + 0.08);
+    }
+
+    // 7d. Plucked Koto (Physical-modeled Japanese silk string with expressive pluck pitch-scoop & wood body!)
+    _playPluckedKoto(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const tNorm = (timbreJitter + 1) * 0.5;
+      const sm = this._noteSustainMult || 1.0;
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      const durSec = Math.max(0.35, Math.min(4.8, (1.55 + norm * 0.65) * sm));
+
+      const buf = this._buildKarplusStringBuffer(
+        freq, durSec,
+        0.38 + tNorm * 0.52, // brightness
+        0.48 + norm * 0.25,  // damping
+        0.14 + tNorm * 0.32, // crisp silk plectrum strike position!
+        0.0
+      );
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+
+      // Signature subtle koto string-bend scoop on attack!
+      const scoop = 0.986 - tNorm * 0.008;
+      src.playbackRate.setValueAtTime(scoop, t);
+      src.playbackRate.exponentialRampToValueAtTime(1.0, t + 0.042);
+
+      // Paulownia wood soundboard resonance
+      const body = this.ctx.createBiquadFilter();
+      body.type = 'peaking';
+      body.frequency.setValueAtTime(420, t);
+      body.Q.setValueAtTime(1.5, t);
+      body.gain.setValueAtTime(3.5, t);
+
+      const g = this.ctx.createGain();
+      const tilt = 0.80 + norm * 0.32;
+      g.gain.setValueAtTime(vel * 0.68 * tilt, t);
+
+      src.connect(body);
+      body.connect(g);
+      g.connect(dest);
+      src.start(t);
     }
 
     // 8. Ethereal Glass Harp (silky bowed crystal singing glass)

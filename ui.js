@@ -1882,8 +1882,9 @@
       'Pentatonic Maj', 'Pentatonic Min', 'Kumoi', 'Hirajoshi'
     ];
     const LUSH_VOICES = [
-      'warmfm', 'lush', 'prophet', 'kalimba', 'feltpiano',
-      'handpan', 'starbell', 'celesta', 'nylon', 'marimba'
+      'warmfm', 'feltpiano', 'lush', 'prophet', 'bowedcello',
+      'airflute', 'glassbow', 'koto', 'nylon', 'kalimba',
+      'handpan', 'starbell', 'celesta'
     ];
     const MODES = ['pendulum', 'gravity', 'binary', 'vortex', 'comet', 'infinity', 'orbit', 'wave'];
 
