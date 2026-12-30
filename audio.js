@@ -1,0 +1,1888 @@
+// Polyrhythm Prototype — WebAudio Synth, Sample Loader, Humanizer, Space FX & Live Meter
+
+(function (global) {
+  'use strict';
+
+  const SCALES = {
+    'Major':           [0, 2, 4, 5, 7, 9, 11],
+    'Natural Minor':   [0, 2, 3, 5, 7, 8, 10],
+    'Harmonic Minor':  [0, 2, 3, 5, 7, 8, 11],
+    'Melodic Minor':   [0, 2, 3, 5, 7, 9, 11],
+    'Major 9 (Lush)':  [0, 2, 4, 7, 11],
+    'Minor 9 (Lush)':  [0, 2, 3, 7, 10],
+    'Dorian':          [0, 2, 3, 5, 7, 9, 10],
+    'Lydian':          [0, 2, 4, 6, 7, 9, 11],
+    'Lydian Dominant': [0, 2, 4, 6, 7, 9, 10],
+    'Mixolydian':      [0, 2, 4, 5, 7, 9, 10],
+    'Phrygian':        [0, 1, 3, 5, 7, 8, 10],
+    'Phrygian Dom':    [0, 1, 4, 5, 7, 8, 10],
+    'Pentatonic Maj':  [0, 2, 4, 7, 9],
+    'Pentatonic Min':  [0, 3, 5, 7, 10],
+    'Blues':           [0, 3, 5, 6, 7, 10],
+    'Hirajoshi':       [0, 2, 3, 7, 8],
+    'In Sen':          [0, 1, 5, 7, 10],
+    'Kumoi':           [0, 2, 3, 7, 9],
+    'Whole Tone':      [0, 2, 4, 6, 8, 10],
+    'Chromatic':       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+  };
+
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+
+  function midiToFreq(midi) {
+    return 440 * Math.pow(2, (midi - 69) / 12);
+  }
+
+  function midiToName(midi) {
+    const m = Math.round(midi);
+    const oct = Math.floor(m / 12) - 1;
+    return NOTE_NAMES[((m % 12) + 12) % 12] + oct;
+  }
+
+  function scaleDegreeToMidi(rootMidi, scaleName, degree) {
+    const intervals = SCALES[scaleName] || SCALES['Pentatonic Maj'];
+    const len = intervals.length;
+    const oct = Math.floor(degree / len);
+    const idx = ((degree % len) + len) % len;
+    return rootMidi + oct * 12 + intervals[idx];
+  }
+
+  class PolyAudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.masterGain = null;
+      this.dryGain = null;
+      this.limiter = null;
+      this.analyser = null;
+      this.meterData = null;
+
+      // Dedicated Reverb Bus (mirrors CloudSeedCore parameters)
+      this.reverbSendGain = null;
+      this.reverbPreDelay = null;
+      this.reverbLowCut = null;
+      this.reverbNode = null;
+      this.reverbDampFilter = null;
+      this.reverbShimmerGain = null;
+      this.reverbParams = {
+        send: 0.45,
+        decay: 3.6,      // seconds (0.6..8.0)
+        preDelayMs: 18,  // ms (0..140)
+        dampingHz: 5800, // Hz (1000..16000)
+        lowCutHz: 110,   // Hz (20..600)
+        shimmer: 0.25    // 0..1 bright harmonic diffuse sheen
+      };
+
+      // Dedicated Delay Bus (mirrors signalsmith-dsp stereo/ping-pong delay)
+      this.delaySendGain = null;
+      this.delayL = null;
+      this.delayR = null;
+      this.delayFbL = null;
+      this.delayFbR = null;
+      this.delayFilterL = null;
+      this.delayFilterR = null;
+      this.delayModLfo = null;
+      this.delayModDepthL = null;
+      this.delayModDepthR = null;
+      this.currentBpm = 112;
+      this.delayParams = {
+        send: 0.26,
+        mode: 'pingpong', // 'pingpong' | 'stereo'
+        divL: 0.75,       // beats (1/8D = 0.75)
+        divR: 1.0,        // beats (1/4 = 1.0)
+        feedback: 0.38,   // 0..0.88
+        toneHz: 3600,     // Hz (600..14000)
+        mod: 0.20         // 0..1 subtle tape/chorus drift
+      };
+
+      // Dedicated Clouds Granularizer Bus (mirrors Mutable Instruments eurorack/clouds/dsp/parameters.h)
+      this.cloudsSendGain = null;
+      this.cloudsOutBus = null;
+      this.cloudsFbGain = null;
+      this.cloudsFbFilter = null;
+      this.cloudsCaptureNode = null;
+      this.cloudsRingL = null;
+      this.cloudsRingR = null;
+      this.cloudsRingLen = 0;
+      this.cloudsWritePos = 0;
+      this.cloudsGrainTimer = null;
+      this.cloudsGrainAcc = 0;
+      this.cloudsParams = {
+        send: 0.28,       // Send from Polyrhythm unit into Clouds (dry_wet)
+        position: 0.35,   // 0..1 buffer read position behind write head
+        size: 0.55,       // 0..1 grain duration (~45ms .. 480ms)
+        pitch: 0,         // -24..+24 semitones (0 = unison, +12 = octave shimmer!)
+        density: 0.55,    // 0..1 grain trigger rate / overlap
+        texture: 0.62,    // 0..1 window softness & diffuser filter warmth
+        spread: 0.78,     // 0..1 stereo_spread per grain
+        feedback: 0.28,   // 0..0.82 clouds feedback into buffer
+        freeze: false     // freeze live buffer in granular stasis!
+      };
+
+      // Dedicated Rings Sympathetic Resonator Bus (Mutable Instruments Rings MIT authentic model!)
+      this.ringsSendGain = null;
+      this.ringsOutBus = null;
+      this.ringsFbDelayL = null;
+      this.ringsFbDelayR = null;
+      this.ringsFbFilter = null;
+      this.ringsFbGain = null;
+      this.ringsBrightShelf = null;
+      this.ringsToReverbGain = null;
+      this.ringsToCloudsGain = null;
+      this.ringsActiveVoices = [];
+      this.currentRootMidi = 36;
+      this.currentScaleName = 'Natural Minor';
+      this.ringsParams = {
+        send: 0.34,            // 0..1 Rings wet level into mix (+ gentle tap to Clouds & Reverb)
+        mode: 'sympathetic',   // 'sympathetic' | 'modal' | 'inharmonic' | 'shimmer'
+        polyphony: 4,          // Hardware Polyphony button: 1 | 2 | 4 voices
+        structure: 0.48,       // 0..1 sympathetic chord interval / modal inharmonicity
+        brightness: 0.65,      // 0..1 string/modal high-harmonic sparkle & loop cutoff
+        damping: 0.68,         // 0..1 ring-out sustain time (0.25s .. 5.5s)
+        position: 0.35,        // 0..1 virtual pluck/bow strike position along string
+        feedback: 0.28,        // 0..0.85 resonant stereo sympathetic cavity feedback!
+        transpose: 0,          // -12 | 0 | +12 semitones
+        keyLock: true          // true = Follow Notes (V/OCT + Scale Sympathetics) | false = Fixed Key Drone
+      };
+
+      // Velvety Parallel Analog Warmth Stage (zero high-end dulling — mirrors airwindows PurestWarm / tape glue)
+      this.warmth = 0.24; // 0..1 subtle velvety saturation underlying everything by default
+      this.warmthDryGain = null;
+      this.warmthDriveGain = null;
+      this.warmthShaper = null;
+      this.warmthBodyShelf = null;
+      this.warmthAirShelf = null;
+      this.warmthWetGain = null;
+
+      this.masterVol = 0.88;
+      this.muted = false;
+
+      // Map<shapeId, { buffer: AudioBuffer, name: string }>
+      this.samples = new Map();
+    }
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state !== 'running') {
+          this.ctx.resume().catch(() => {});
+        }
+        return this.ctx.state;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+
+      // Master dynamics limiter
+      this.limiter = this.ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -4;
+      this.limiter.knee.value = 10;
+      this.limiter.ratio.value = 6;
+      this.limiter.attack.value = 0.002;
+      this.limiter.release.value = 0.10;
+
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.masterVol;
+
+      // Live level meter analyser
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.meterData = new Float32Array(this.analyser.fftSize);
+
+      this.dryGain = this.ctx.createGain();
+      this.dryGain.gain.value = 1.0;
+
+      this.voiceBus = this.ctx.createGain();
+      this.voiceBus.gain.value = 1.0;
+
+      // Dry path
+      this.voiceBus.connect(this.dryGain);
+      this.dryGain.connect(this.limiter);
+
+      // ---- Dedicated Reverb Bus (Send -> LowCut -> PreDelay -> Convolver -> Damping -> Limiter) ----
+      this.reverbSendGain = this.ctx.createGain();
+      this.reverbSendGain.gain.value = this.reverbParams.send;
+
+      this.reverbLowCut = this.ctx.createBiquadFilter();
+      this.reverbLowCut.type = 'highpass';
+      this.reverbLowCut.frequency.value = this.reverbParams.lowCutHz;
+
+      this.reverbPreDelay = this.ctx.createDelay(0.5);
+      this.reverbPreDelay.delayTime.value = this.reverbParams.preDelayMs / 1000;
+
+      this.reverbNode = this.ctx.createConvolver();
+      this.reverbNode.buffer = this._createSpaceIR(this.reverbParams.decay, 2.4, this.reverbParams.shimmer);
+
+      this.reverbDampFilter = this.ctx.createBiquadFilter();
+      this.reverbDampFilter.type = 'lowpass';
+      this.reverbDampFilter.frequency.value = this.reverbParams.dampingHz;
+
+      this.voiceBus.connect(this.reverbSendGain);
+      this.reverbSendGain.connect(this.reverbLowCut);
+      this.reverbLowCut.connect(this.reverbPreDelay);
+      this.reverbPreDelay.connect(this.reverbNode);
+      this.reverbNode.connect(this.reverbDampFilter);
+      this.reverbDampFilter.connect(this.limiter);
+
+      // ---- Dedicated Stereo / Ping-Pong Delay Bus ----
+      this.delaySendGain = this.ctx.createGain();
+      this.delaySendGain.gain.value = this.delayParams.send;
+
+      this.delayL = this.ctx.createDelay(4.0);
+      this.delayR = this.ctx.createDelay(4.0);
+
+      this.delayFilterL = this.ctx.createBiquadFilter();
+      this.delayFilterL.type = 'lowpass';
+      this.delayFilterL.frequency.value = this.delayParams.toneHz;
+
+      this.delayFilterR = this.ctx.createBiquadFilter();
+      this.delayFilterR.type = 'lowpass';
+      this.delayFilterR.frequency.value = this.delayParams.toneHz;
+
+      this.delayFbL = this.ctx.createGain();
+      this.delayFbR = this.ctx.createGain();
+      this.delayFbL.gain.value = this.delayParams.feedback;
+      this.delayFbR.gain.value = this.delayParams.feedback;
+
+      // Subtle stereo tape/chorus modulation LFO on delay times
+      this.delayModLfo = this.ctx.createOscillator();
+      this.delayModLfo.type = 'sine';
+      this.delayModLfo.frequency.value = 0.42;
+      this.delayModDepthL = this.ctx.createGain();
+      this.delayModDepthR = this.ctx.createGain();
+      const modAmtSec = this.delayParams.mod * 0.0035;
+      this.delayModDepthL.gain.value = modAmtSec;
+      this.delayModDepthR.gain.value = -modAmtSec;
+      this.delayModLfo.connect(this.delayModDepthL);
+      this.delayModLfo.connect(this.delayModDepthR);
+      this.delayModDepthL.connect(this.delayL.delayTime);
+      this.delayModDepthR.connect(this.delayR.delayTime);
+      this.delayModLfo.start();
+
+      this.delayMerger = this.ctx.createChannelMerger(2);
+      this.delaySplitter = this.ctx.createChannelSplitter(2);
+
+      this.voiceBus.connect(this.delaySendGain);
+      this.delaySendGain.connect(this.delaySplitter);
+
+      this._wireDelayRouting();
+
+      this.delayL.connect(this.delayMerger, 0, 0);
+      this.delayR.connect(this.delayMerger, 0, 1);
+      this.delayMerger.connect(this.limiter);
+
+      this._applyDelayTimes();
+
+      // ---- Dedicated Clouds Granularizer Bus (Mutable Instruments Clouds MIT parameter map) ----
+      this._initCloudsBus();
+
+      // ---- Dedicated Rings Sympathetic Resonator Bus (Mutable Instruments Rings MIT parameter map) ----
+      this._initRingsBus();
+
+      // ---- Velvety Parallel Analog Warmth Stage (preserves crisp highs while adding cozy analog glue!) ----
+      this._initWarmthStage();
+
+      this.limiter.connect(this.warmthDryGain);
+      this.limiter.connect(this.warmthDriveGain);
+      this.warmthDryGain.connect(this.masterGain);
+      this.warmthWetGain.connect(this.masterGain);
+
+      this.masterGain.connect(this.analyser);
+      this.analyser.connect(this.ctx.destination);
+
+      if (this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx.state;
+    }
+
+    /**
+     * Synchronous touch audio unlock for iOS Safari & Android Chrome:
+     * Resumes AudioContext and plays a 1-sample silent buffer inside a user tap!
+     */
+    unlockForTouch() {
+      this.init();
+      if (!this.ctx) return;
+      if (this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this._touchUnlocked) {
+        try {
+          const buf = this.ctx.createBuffer(1, 1, 22050);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(this.ctx.destination);
+          src.start(0);
+          this._touchUnlocked = true;
+        } catch (_) {}
+      }
+    }
+
+    getState() {
+      return this.ctx ? this.ctx.state : 'uninitialized';
+    }
+
+    getPeakLevel() {
+      if (!this.analyser || !this.meterData) return 0;
+      this.analyser.getFloatTimeDomainData(this.meterData);
+      let peak = 0;
+      for (let i = 0; i < this.meterData.length; i++) {
+        const a = Math.abs(this.meterData[i]);
+        if (a > peak) peak = a;
+      }
+      return Math.min(1, peak * 1.4);
+    }
+
+    playTestChime() {
+      this.init();
+      const now = this.ctx.currentTime + 0.02;
+      const notes = [60, 64, 67, 72];
+      notes.forEach((m, idx) => {
+        const panner = this.ctx.createStereoPanner();
+        panner.pan.setValueAtTime((idx - 1.5) * 0.35, now + idx * 0.08);
+        panner.connect(this.voiceBus);
+        this._playGlassBell(now + idx * 0.08, midiToFreq(m), 0.85, 0.1, panner);
+      });
+    }
+
+    _wireDelayRouting() {
+      if (!this.ctx) return;
+      try {
+        this.delaySplitter.disconnect();
+        this.delayFilterL.disconnect();
+        this.delayFilterR.disconnect();
+        this.delayFbL.disconnect();
+        this.delayFbR.disconnect();
+      } catch (_) {}
+
+      // Input routing
+      if (this.delayParams.mode === 'pingpong') {
+        // Mono sum into Left delay -> bounces L -> R -> L
+        this.delaySplitter.connect(this.delayFilterL, 0);
+        this.delaySplitter.connect(this.delayFilterL, 1);
+        this.delayFilterL.connect(this.delayL);
+        this.delayL.connect(this.delayFbL);
+        this.delayFbL.connect(this.delayFilterR);
+        this.delayFilterR.connect(this.delayR);
+        this.delayR.connect(this.delayFbR);
+        this.delayFbR.connect(this.delayFilterL);
+      } else {
+        // True Stereo Dual Delay: L -> L, R -> R
+        this.delaySplitter.connect(this.delayFilterL, 0);
+        this.delaySplitter.connect(this.delayFilterR, 1);
+        this.delayFilterL.connect(this.delayL);
+        this.delayFilterR.connect(this.delayR);
+        this.delayL.connect(this.delayFbL);
+        this.delayFbL.connect(this.delayFilterL);
+        this.delayR.connect(this.delayFbR);
+        this.delayFbR.connect(this.delayFilterR);
+      }
+    }
+
+    _applyDelayTimes() {
+      if (!this.ctx || !this.delayL) return;
+      const beat = 60 / Math.max(20, Math.min(300, this.currentBpm));
+      const now = this.ctx.currentTime;
+      const tL = Math.max(0.015, Math.min(3.8, beat * this.delayParams.divL));
+      const tR = Math.max(0.015, Math.min(3.8, beat * this.delayParams.divR));
+      this.delayL.delayTime.setTargetAtTime(tL, now, 0.04);
+      this.delayR.delayTime.setTargetAtTime(tR, now, 0.04);
+    }
+
+    _createSpaceIR(durationSec, decay, shimmerAmt) {
+      const sr = this.ctx.sampleRate;
+      const dur = Math.max(0.4, Math.min(8.5, durationSec));
+      const len = Math.floor(sr * dur);
+      const buf = this.ctx.createBuffer(2, len, sr);
+      const shim = Math.max(0, Math.min(1, shimmerAmt || 0));
+      for (let ch = 0; ch < 2; ch++) {
+        const data = buf.getChannelData(ch);
+        let lp = 0;
+        let hp = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / len;
+          const env = Math.pow(1 - t, decay) * Math.min(1, i / (sr * 0.018));
+          const noise = Math.random() * 2 - 1;
+          const alpha = 0.14 + 0.38 * (1 - t);
+          lp = lp + alpha * (noise - lp);
+          // Subtle high-sheen shimmer component layered into the tail
+          const bright = noise - lp;
+          hp = hp * 0.65 + bright * 0.35;
+          data[i] = (lp + hp * shim * 0.55) * env * 0.68;
+        }
+      }
+      return buf;
+    }
+
+    setBpm(bpm) {
+      this.currentBpm = bpm;
+      this._applyDelayTimes();
+    }
+
+    setReverbParam(key, value) {
+      this.reverbParams[key] = value;
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (key === 'send' && this.reverbSendGain) {
+        this.reverbSendGain.gain.setTargetAtTime(value, now, 0.025);
+      } else if (key === 'preDelayMs' && this.reverbPreDelay) {
+        this.reverbPreDelay.delayTime.setTargetAtTime(value / 1000, now, 0.03);
+      } else if (key === 'dampingHz' && this.reverbDampFilter) {
+        this.reverbDampFilter.frequency.setTargetAtTime(value, now, 0.03);
+      } else if (key === 'lowCutHz' && this.reverbLowCut) {
+        this.reverbLowCut.frequency.setTargetAtTime(value, now, 0.03);
+      } else if ((key === 'decay' || key === 'shimmer') && this.reverbNode) {
+        this.reverbNode.buffer = this._createSpaceIR(
+          this.reverbParams.decay, 2.4, this.reverbParams.shimmer
+        );
+      }
+    }
+
+    setDelayParam(key, value) {
+      this.delayParams[key] = value;
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (key === 'send' && this.delaySendGain) {
+        this.delaySendGain.gain.setTargetAtTime(value, now, 0.025);
+      } else if (key === 'feedback' && this.delayFbL && this.delayFbR) {
+        const fb = Math.max(0, Math.min(0.88, value));
+        this.delayFbL.gain.setTargetAtTime(fb, now, 0.03);
+        this.delayFbR.gain.setTargetAtTime(fb, now, 0.03);
+      } else if (key === 'toneHz' && this.delayFilterL && this.delayFilterR) {
+        this.delayFilterL.frequency.setTargetAtTime(value, now, 0.03);
+        this.delayFilterR.frequency.setTargetAtTime(value, now, 0.03);
+      } else if (key === 'mod' && this.delayModDepthL && this.delayModDepthR) {
+        const sec = value * 0.0035;
+        this.delayModDepthL.gain.setTargetAtTime(sec, now, 0.04);
+        this.delayModDepthR.gain.setTargetAtTime(-sec, now, 0.04);
+      } else if (key === 'divL' || key === 'divR') {
+        this._applyDelayTimes();
+      } else if (key === 'mode') {
+        this._wireDelayRouting();
+      }
+    }
+
+    _initCloudsBus() {
+      const sr = this.ctx.sampleRate;
+      this.cloudsRingLen = Math.floor(sr * 4.0); // 4-second stereo granular buffer (classic Clouds length!)
+      this.cloudsRingL = new Float32Array(this.cloudsRingLen);
+      this.cloudsRingR = new Float32Array(this.cloudsRingLen);
+      this.cloudsWritePos = 0;
+
+      this.cloudsSendGain = this.ctx.createGain();
+      this.cloudsSendGain.gain.value = this.cloudsParams.send;
+
+      this.cloudsInputMix = this.ctx.createGain();
+      this.cloudsInputMix.gain.value = 1.0;
+
+      this.cloudsOutBus = this.ctx.createGain();
+      this.cloudsOutBus.gain.value = 0.85;
+
+      // Soft-filtered feedback loop back into the Clouds capture buffer
+      this.cloudsFbFilter = this.ctx.createBiquadFilter();
+      this.cloudsFbFilter.type = 'lowpass';
+      this.cloudsFbFilter.frequency.value = 5600;
+
+      this.cloudsFbGain = this.ctx.createGain();
+      this.cloudsFbGain.gain.value = this.cloudsParams.feedback;
+
+      // Stereo ring-buffer recorder node (silent passthrough; grains output via cloudsOutBus)
+      const cap = this.ctx.createScriptProcessor(2048, 2, 2);
+      const silentSink = this.ctx.createGain();
+      silentSink.gain.value = 0.0;
+
+      cap.onaudioprocess = (ev) => {
+        if (this.cloudsParams.freeze) return;
+        const inL = ev.inputBuffer.getChannelData(0);
+        const inR = ev.inputBuffer.getChannelData(1);
+        const len = this.cloudsRingLen;
+        let wp = this.cloudsWritePos;
+        for (let i = 0; i < inL.length; i++) {
+          // Gentle soft-clip protection inside the recording buffer
+          this.cloudsRingL[wp] = Math.tanh(inL[i]);
+          this.cloudsRingR[wp] = Math.tanh(inR[i]);
+          wp++;
+          if (wp >= len) wp = 0;
+        }
+        this.cloudsWritePos = wp;
+      };
+
+      this.cloudsCaptureNode = cap;
+      this.voiceBus.connect(this.cloudsSendGain);
+      this.cloudsSendGain.connect(this.cloudsInputMix);
+      this.cloudsInputMix.connect(cap);
+      cap.connect(silentSink);
+      silentSink.connect(this.ctx.destination);
+
+      // Clouds output -> Master Limiter + Feedback loop
+      this.cloudsOutBus.connect(this.limiter);
+      this.cloudsOutBus.connect(this.cloudsFbFilter);
+      this.cloudsFbFilter.connect(this.cloudsFbGain);
+      this.cloudsFbGain.connect(this.cloudsInputMix);
+
+      // Overlapping Hann-windowed grain scheduler (~35 Hz tick)
+      if (this.cloudsGrainTimer) clearInterval(this.cloudsGrainTimer);
+      this.cloudsGrainTimer = setInterval(() => this._tickCloudsGrains(), 30);
+    }
+
+    _tickCloudsGrains() {
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+      const p = this.cloudsParams;
+      if (p.send <= 0.005 && !p.freeze) return;
+
+      // Map density (0..1) -> ~3 to ~26 grains/sec
+      const grainsPerSec = 3.0 + Math.pow(p.density, 1.45) * 23.0;
+      this.cloudsGrainAcc += grainsPerSec * 0.030;
+      const count = Math.min(3, Math.floor(this.cloudsGrainAcc));
+      this.cloudsGrainAcc -= count;
+
+      const sr = this.ctx.sampleRate;
+      const now = this.ctx.currentTime;
+      const rate = Math.pow(2, p.pitch / 12);
+      const grainDurSec = 0.055 + p.size * 0.42; // 55ms .. 475ms
+      const srcSamples = Math.min(Math.floor(sr * 1.2), Math.max(512, Math.floor(grainDurSec * sr * rate)));
+
+      for (let g = 0; g < count; g++) {
+        // Read position behind write head (with slight organic jitter scaled by texture)
+        const maxOffset = Math.max(srcSamples + 2048, Math.floor(this.cloudsRingLen * 0.85));
+        const jitter = (Math.random() - 0.5) * 0.08 * this.cloudsRingLen * (0.3 + p.texture * 0.7);
+        const offsetSamples = Math.floor(2048 + p.position * (maxOffset - 2048) + jitter);
+        let readStart = (this.cloudsWritePos - offsetSamples) % this.cloudsRingLen;
+        if (readStart < 0) readStart += this.cloudsRingLen;
+
+        // Quick energy check so we skip silent grains and save CPU!
+        let energy = 0;
+        for (let s = 0; s < srcSamples; s += 32) {
+          const idx = (readStart + s) % this.cloudsRingLen;
+          energy += Math.abs(this.cloudsRingL[idx]) + Math.abs(this.cloudsRingR[idx]);
+        }
+        if (energy < 0.002) continue;
+
+        // Copy & window the grain cleanly (raised-cosine Hann / Tukey shaped by texture)
+        const buf = this.ctx.createBuffer(2, srcSamples, sr);
+        const outL = buf.getChannelData(0);
+        const outR = buf.getChannelData(1);
+        const winPower = 0.65 + p.texture * 1.15; // softer bell window at high texture
+        for (let s = 0; s < srcSamples; s++) {
+          const idx = (readStart + s) % this.cloudsRingLen;
+          const phase = s / (srcSamples - 1);
+          const hann = 0.5 * (1 - Math.cos(2 * Math.PI * phase));
+          const w = Math.pow(hann, winPower);
+          outL[s] = this.cloudsRingL[idx] * w;
+          outR[s] = this.cloudsRingR[idx] * w;
+        }
+
+        const src = this.ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.setValueAtTime(rate, now);
+
+        // Texture lowpass diffuser warmth
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'lowpass';
+        filt.frequency.setValueAtTime(1600 + p.texture * 11000, now);
+
+        // Stereo spread per grain
+        const pan = this.ctx.createStereoPanner();
+        pan.pan.setValueAtTime((Math.random() * 2 - 1) * p.spread * 0.9, now);
+
+        // Auto-gain compensation as density increases so clouds stay lush without clipping
+        const gain = this.ctx.createGain();
+        const grainGain = (0.38 / Math.sqrt(1 + p.density * 3.8)) * (p.freeze ? Math.max(0.45, p.send) : 1.0);
+        gain.gain.setValueAtTime(grainGain, now);
+
+        src.connect(filt);
+        filt.connect(pan);
+        pan.connect(gain);
+        gain.connect(this.cloudsOutBus);
+
+        const startT = now + 0.006 + g * 0.008;
+        src.start(startT);
+      }
+    }
+
+    setCloudsParam(key, value) {
+      this.cloudsParams[key] = value;
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (key === 'send' && this.cloudsSendGain) {
+        this.cloudsSendGain.gain.setTargetAtTime(value, now, 0.025);
+      } else if (key === 'feedback' && this.cloudsFbGain) {
+        this.cloudsFbGain.gain.setTargetAtTime(Math.max(0, Math.min(0.82, value)), now, 0.03);
+      }
+    }
+
+    // ---- Authentic Mutable Instruments Rings Engine (Karplus-Strong Waveguide + Modal + Feedback!) ----
+    _initRingsBus() {
+      this.ringsSendGain = this.ctx.createGain();
+      this.ringsSendGain.gain.value = this.ringsParams.send;
+
+      // Internal resonator mix bus (all Rings waveguide/modal voices feed here)
+      this.ringsOutBus = this.ctx.createGain();
+      this.ringsOutBus.gain.value = 1.0;
+
+      // Brightness sheen shelf on the resonator output
+      this.ringsBrightShelf = this.ctx.createBiquadFilter();
+      this.ringsBrightShelf.type = 'highshelf';
+      this.ringsBrightShelf.frequency.value = 2600;
+      this.ringsBrightShelf.gain.value = (this.ringsParams.brightness - 0.5) * 9.0;
+
+      // Resonant stereo sympathetic cavity Feedback loop (cross-coupled warm acoustic halo!)
+      this.ringsFbDelayL = this.ctx.createDelay(0.5);
+      this.ringsFbDelayR = this.ctx.createDelay(0.5);
+      this.ringsFbDelayL.delayTime.value = 0.043;
+      this.ringsFbDelayR.delayTime.value = 0.061;
+
+      this.ringsFbFilter = this.ctx.createBiquadFilter();
+      this.ringsFbFilter.type = 'lowpass';
+      this.ringsFbFilter.frequency.value = 3400;
+
+      this.ringsFbGain = this.ctx.createGain();
+      this.ringsFbGain.gain.value = this.ringsParams.feedback * 0.72;
+
+      const fbMerger = this.ctx.createChannelMerger(2);
+      const fbSplitter = this.ctx.createChannelSplitter(2);
+
+      // Rings Out -> BrightShelf -> SendGain -> Limiter (+ subtle taps to Reverb & Clouds!)
+      this.ringsOutBus.connect(this.ringsBrightShelf);
+      this.ringsBrightShelf.connect(this.ringsSendGain);
+      this.ringsSendGain.connect(this.limiter);
+
+      // Stereo cross-fed sympathetic feedback cavity
+      this.ringsOutBus.connect(fbSplitter);
+      fbSplitter.connect(this.ringsFbDelayL, 0);
+      fbSplitter.connect(this.ringsFbDelayR, 1);
+      this.ringsFbDelayL.connect(fbMerger, 0, 1); // L -> R cross-resonance
+      this.ringsFbDelayR.connect(fbMerger, 0, 0); // R -> L cross-resonance
+      fbMerger.connect(this.ringsFbFilter);
+      this.ringsFbFilter.connect(this.ringsFbGain);
+      this.ringsFbGain.connect(this.ringsOutBus);
+
+      // Classic Eurorack dream chain: Rings gently feeds Clouds & CloudSeed Reverb!
+      this.ringsToReverbGain = this.ctx.createGain();
+      this.ringsToReverbGain.gain.value = 0.42;
+      this.ringsToCloudsGain = this.ctx.createGain();
+      this.ringsToCloudsGain.gain.value = 0.35;
+
+      if (this.reverbLowCut) {
+        this.ringsSendGain.connect(this.ringsToReverbGain);
+        this.ringsToReverbGain.connect(this.reverbLowCut);
+      }
+      if (this.cloudsInputMix) {
+        this.ringsSendGain.connect(this.ringsToCloudsGain);
+        this.ringsToCloudsGain.connect(this.cloudsInputMix);
+      }
+    }
+
+    /**
+     * Synthesizes a real fractional-delay Karplus-Strong plucked waveguide string into an AudioBuffer.
+     * Supports exact pitch across C2..C6, authentic `position` pluck comb-notching,
+     * `brightness` loop lowpass damping, and `damping` sustain!
+     */
+    _buildKarplusStringBuffer(freq, durSec, brightness, damping, position, inharmonic) {
+      const sr = 24000; // Crisp 12kHz Nyquist, 2x faster synthesis (~0.15ms per voice!)
+      const len = Math.max(1024, Math.min(sr * 5, Math.floor(sr * durSec)));
+      const buf = this.ctx.createBuffer(1, len, sr);
+      const out = buf.getChannelData(0);
+
+      const fClamped = Math.max(55, Math.min(3200, freq));
+      const periodF = sr / fClamped;
+      const delayLen = Math.max(4, Math.floor(periodF));
+      const frac = periodF - delayLen;
+      const line = new Float32Array(delayLen + 2);
+
+      // Filtered noise burst excitation with authentic Position comb-notching (simulates pluck location on string!)
+      const posDelay = Math.max(1, Math.min(delayLen - 1, Math.round(delayLen * (0.08 + position * 0.42))));
+      const noise = new Float32Array(delayLen + 2);
+      let excLp = 0;
+      const excAlpha = 0.14 + brightness * 0.72;
+      for (let i = 0; i < delayLen; i++) {
+        const raw = Math.random() * 2 - 1;
+        excLp += excAlpha * (raw - excLp);
+        noise[i] = excLp;
+      }
+      for (let i = 0; i < delayLen; i++) {
+        const comb = noise[i] - 0.78 * noise[(i - posDelay + delayLen) % delayLen];
+        line[i] = comb * 0.95;
+      }
+
+      // Loop lowpass brightness (0 = warm dark nylon, 1 = crisp sparkling harp)
+      const lpMix = 0.12 + brightness * 0.72;
+      const a = 0.5 + lpMix * 0.5;
+      const b = 1.0 - a;
+      // Compensate fundamental gain loss of the loop lowpass filter so the string rings for the FULL durSec
+      // while upper harmonics still naturally melt warmer over time!
+      const omega = (2 * Math.PI * fClamped) / sr;
+      const lpFundGain = Math.sqrt(a * a + b * b + 2 * a * b * Math.cos(omega));
+      const targetDecayPerPeriod = Math.pow(0.012, periodF / Math.max(periodF * 2, len * 0.92));
+      const fb = Math.max(0.92, Math.min(0.9996, targetDecayPerPeriod / Math.max(0.85, lpFundGain)));
+      // Optional slight allpass dispersion for Inharmonic String mode
+      const dispCoeff = inharmonic ? (0.18 + inharmonic * 0.35) : 0.0;
+      let prevSample = 0;
+      let apState = 0;
+      let idx = 0;
+      let dcPrevX = 0;
+      let dcPrevY = 0;
+
+      for (let n = 0; n < len; n++) {
+        const idxNext = (idx + 1) % delayLen;
+        // Fractional linear interpolation for exact musical tuning
+        const s = line[idx] * (1 - frac) + line[idxNext] * frac;
+        // One-pole string damping filter
+        let filtered = s * a + prevSample * b;
+        prevSample = s;
+        if (dispCoeff > 0.001) {
+          const apOut = -dispCoeff * filtered + apState;
+          apState = filtered + dispCoeff * apOut;
+          filtered = apOut;
+        }
+        // Gentle DC blocker so bass strings stay clean & full
+        const y = filtered - dcPrevX + 0.9985 * dcPrevY;
+        dcPrevX = filtered;
+        dcPrevY = y;
+
+        line[idx] = Math.max(-1.5, Math.min(1.5, y * fb));
+        idx = idxNext;
+
+        // Soft 4ms attack & smooth end fade to prevent any click
+        let env = 1.0;
+        if (n < 96) env = n / 96;
+        else if (n > len - 480) env = (len - n) / 480;
+        out[n] = y * env;
+      }
+      return buf;
+    }
+
+    /**
+     * Triggers a live Mutable Instruments Rings voice on every incoming Polyrhythm note!
+     * Respects Mode, Polyphony (1/2/4), Structure, Brightness, Damping, Position, Octave, and Key Lock.
+     */
+    _triggerRingsVoice(t, midiNote, vel, pan) {
+      if (!this.ctx || !this.ringsOutBus) return;
+      const p = this.ringsParams;
+      if (p.send <= 0.005) return;
+
+      // Enforce hardware Rings Polyphony (1 / 2 / 4) with smooth 35ms voice-stealing fade!
+      const maxPoly = p.polyphony || 4;
+      while (this.ringsActiveVoices.length >= maxPoly) {
+        const oldest = this.ringsActiveVoices.shift();
+        if (oldest && oldest.voiceGain) {
+          try {
+            oldest.voiceGain.gain.cancelScheduledValues(t);
+            oldest.voiceGain.gain.setValueAtTime(Math.max(0.0001, oldest.voiceGain.gain.value), t);
+            oldest.voiceGain.gain.linearRampToValueAtTime(0.0001, t + 0.035);
+          } catch (_) {}
+        }
+      }
+
+      const voiceGain = this.ctx.createGain();
+      voiceGain.gain.setValueAtTime(1.0, t);
+      const voicePan = this.ctx.createStereoPanner();
+      voicePan.pan.setValueAtTime(Math.max(-0.85, Math.min(0.85, pan * 0.85)), t);
+      voiceGain.connect(voicePan);
+      voicePan.connect(this.ringsOutBus);
+
+      // Anchor pitch: Follow Note (Key Lock ON) tracks incoming Polyrhythm pitch; Drone locks to active Root!
+      const baseMidi = (p.keyLock ? midiNote : (this.currentRootMidi + 12)) + (p.transpose || 0);
+      const clampedMidi = Math.max(36, Math.min(96, baseMidi));
+      const baseFreq = midiToFreq(clampedMidi);
+
+      // Damping (0..1) -> crisp 0.35s wood/pluck up to lush 4.6s shimmering harp/bell!
+      const durSec = 0.35 + Math.pow(p.damping, 1.55) * 4.25;
+      const voiceRecord = { voiceGain, endTime: t + durSec + 0.15 };
+      this.ringsActiveVoices.push(voiceRecord);
+      // Prune expired voices
+      const now = this.ctx.currentTime;
+      this.ringsActiveVoices = this.ringsActiveVoices.filter(v => v.endTime > now - 0.1);
+
+      if (p.mode === 'modal') {
+        // ---- MODEL 2: MODAL RESONATOR (6 acoustic marimba / harp / singing-bowl partials!) ----
+        const baseRatios = [1.0, 2.0, 2.756, 3.98, 5.40, 6.95];
+        const warpExp = 0.72 + p.structure * 0.56; // Structure warps harmonic wood -> bell -> singing bowl!
+        for (let k = 0; k < baseRatios.length; k++) {
+          let f = baseFreq * Math.pow(baseRatios[k], warpExp);
+          if (f > 9500) continue;
+          const osc = this.ctx.createOscillator();
+          const eg = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(f, t);
+
+          // Position shapes standing-wave strike node weights; Brightness boosts upper modes!
+          const posWeight = 0.18 + 0.82 * Math.abs(Math.sin((k + 1) * Math.PI * (0.12 + p.position * 0.76)));
+          const brightWeight = Math.pow(1 - k / 7.2, 1.75 - p.brightness * 1.45);
+          const modeDur = Math.max(0.14, durSec * Math.pow(0.76 + p.brightness * 0.16, k));
+          const amp = vel * 0.28 * posWeight * brightWeight;
+
+          eg.gain.setValueAtTime(0.0001, t);
+          eg.gain.linearRampToValueAtTime(amp, t + 0.004 + k * 0.001);
+          eg.gain.exponentialRampToValueAtTime(0.0001, t + modeDur);
+
+          osc.connect(eg);
+          eg.connect(voiceGain);
+          osc.start(t);
+          osc.stop(t + modeDur + 0.04);
+        }
+        return;
+      }
+
+      // ---- MODELS 1, 3, 4: KARPLUS-STRONG WAVEGUIDE STRINGS (Sympathetic / Inharmonic / Shimmer!) ----
+      const inharmAmt = p.mode === 'inharmonic' ? (0.25 + p.structure * 0.75) : 0.0;
+      const mainBuf = this._buildKarplusStringBuffer(baseFreq, durSec, p.brightness, p.damping, p.position, inharmAmt);
+      const mainSrc = this.ctx.createBufferSource();
+      mainSrc.buffer = mainBuf;
+      const mainG = this.ctx.createGain();
+      mainG.gain.setValueAtTime(vel * 0.72, t);
+      mainSrc.connect(mainG);
+      mainG.connect(voiceGain);
+      mainSrc.start(t);
+
+      // Sympathetic Harmonic Drone Strings (tuned cleanly by Structure & active Scale!)
+      if (p.mode === 'sympathetic' || p.mode === 'shimmer') {
+        const intervals = SCALES[this.currentScaleName] || SCALES['Natural Minor'];
+        // Structure morphs sympathetic chord intervals:
+        //   0.0 -> Unison/Octave, 0.35 -> Open 5th + Oct, 0.65 -> Lush 3rd/5th/9th, 1.0 -> Wide 5th/7th/12th!
+        let semiOffsets;
+        if (p.structure < 0.33) {
+          semiOffsets = [12, 7];
+        } else if (p.structure < 0.66) {
+          const third = intervals.includes(3) ? 3 : 4;
+          semiOffsets = [7, 12 + third, 12];
+        } else {
+          const seventh = intervals.includes(10) ? 10 : (intervals.includes(11) ? 11 : 7);
+          semiOffsets = [7, seventh, 14, 19];
+        }
+        if (p.mode === 'shimmer') {
+          semiOffsets = [12, 19, 24];
+        }
+
+        semiOffsets.forEach((semi, sIdx) => {
+          let sympFreq = baseFreq * Math.pow(2, semi / 12);
+          while (sympFreq > 3200) sympFreq *= 0.5;
+          const sympDur = durSec * (0.85 + 0.12 * sIdx);
+          const sympBuf = this._buildKarplusStringBuffer(
+            sympFreq, sympDur, Math.min(1, p.brightness * 0.95 + 0.08), p.damping,
+            (p.position + 0.22 * (sIdx + 1)) % 1.0, 0
+          );
+          const sSrc = this.ctx.createBufferSource();
+          sSrc.buffer = sympBuf;
+          const sGain = this.ctx.createGain();
+          const sPan = this.ctx.createStereoPanner();
+          sPan.pan.setValueAtTime((sIdx % 2 === 0 ? -1 : 1) * (0.35 + sIdx * 0.18), t);
+          // Sympathetic strings swell in softly 14ms after the main strike (authentic acoustic body coupling!)
+          const sympLevel = vel * (p.mode === 'shimmer' ? 0.34 : 0.26) * (0.55 + p.structure * 0.45);
+          sGain.gain.setValueAtTime(0.0001, t);
+          sGain.gain.linearRampToValueAtTime(sympLevel, t + 0.018 + sIdx * 0.008);
+          sGain.gain.setValueAtTime(sympLevel, t + sympDur * 0.7);
+          sGain.gain.exponentialRampToValueAtTime(0.0001, t + sympDur);
+
+          sSrc.connect(sGain);
+          sGain.connect(sPan);
+          sPan.connect(voiceGain);
+          sSrc.start(t + 0.006 * (sIdx + 1));
+        });
+      }
+    }
+
+    setMusicalKey(rootMidi, scaleName) {
+      this.currentRootMidi = rootMidi;
+      this.currentScaleName = scaleName;
+    }
+
+    setRingsParam(key, value) {
+      this.ringsParams[key] = value;
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (key === 'send' && this.ringsSendGain) {
+        this.ringsSendGain.gain.setTargetAtTime(Math.max(0, Math.min(1.2, value)), now, 0.025);
+      } else if (key === 'feedback' && this.ringsFbGain) {
+        this.ringsFbGain.gain.setTargetAtTime(Math.max(0, Math.min(0.82, value * 0.78)), now, 0.03);
+      } else if (key === 'brightness' && this.ringsBrightShelf) {
+        this.ringsBrightShelf.gain.setTargetAtTime((value - 0.5) * 9.5, now, 0.03);
+        if (this.ringsFbFilter) {
+          this.ringsFbFilter.frequency.setTargetAtTime(1400 + value * 5600, now, 0.04);
+        }
+      }
+    }
+
+    // ---- Velvety Parallel Analog Warmth Stage (zero high-end dulling!) ----
+    _makeVelvetCurve() {
+      const n = 2048;
+      const curve = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 2) / (n - 1) - 1;
+        // Silky asymmetric 2nd+3rd harmonic velvet soft-clip (tube/transformer warmth, zero fizz)
+        const asym = x + 0.14 * x * x - 0.14 * 0.33;
+        curve[i] = Math.tanh(asym * 1.55) / Math.tanh(1.55);
+      }
+      return curve;
+    }
+
+    _initWarmthStage() {
+      this.warmthDryGain = this.ctx.createGain();
+      this.warmthDriveGain = this.ctx.createGain();
+
+      this.warmthShaper = this.ctx.createWaveShaper();
+      this.warmthShaper.curve = this._makeVelvetCurve();
+      this.warmthShaper.oversample = '4x';
+
+      // Cozy low-mid analog body shelf (never muddy)
+      this.warmthBodyShelf = this.ctx.createBiquadFilter();
+      this.warmthBodyShelf.type = 'lowshelf';
+      this.warmthBodyShelf.frequency.value = 185;
+      this.warmthBodyShelf.gain.value = 0;
+
+      // Crisp air-preservation shelf so highs stay sparkling & silky, never dulled!
+      this.warmthAirShelf = this.ctx.createBiquadFilter();
+      this.warmthAirShelf.type = 'highshelf';
+      this.warmthAirShelf.frequency.value = 5200;
+      this.warmthAirShelf.gain.value = 0;
+
+      this.warmthWetGain = this.ctx.createGain();
+
+      this.warmthDriveGain.connect(this.warmthShaper);
+      this.warmthShaper.connect(this.warmthBodyShelf);
+      this.warmthBodyShelf.connect(this.warmthAirShelf);
+      this.warmthAirShelf.connect(this.warmthWetGain);
+
+      this._applyWarmth();
+    }
+
+    _applyWarmth() {
+      if (!this.ctx || !this.warmthDryGain) return;
+      const w = Math.max(0, Math.min(1, this.warmth));
+      const now = this.ctx.currentTime;
+      // Parallel velvet blend: clean crisp path stays strong so transients & highs remain crystal clear!
+      const wetMix = w * 0.52;
+      const dryMix = 1.0 - wetMix * 0.62;
+      const drive = 1.0 + w * 1.85;
+      this.warmthDryGain.gain.setTargetAtTime(dryMix, now, 0.03);
+      this.warmthWetGain.gain.setTargetAtTime(wetMix, now, 0.03);
+      this.warmthDriveGain.gain.setTargetAtTime(drive, now, 0.03);
+      this.warmthBodyShelf.gain.setTargetAtTime(w * 2.4, now, 0.03);
+      this.warmthAirShelf.gain.setTargetAtTime(w * 1.1, now, 0.03);
+    }
+
+    setWarmth(v) {
+      this.warmth = Math.max(0, Math.min(1, v));
+      this._applyWarmth();
+    }
+
+    setMasterVolume(v) {
+      this.masterVol = v;
+      if (this.masterGain && this.ctx) {
+        this.masterGain.gain.setTargetAtTime(this.muted ? 0 : v, this.ctx.currentTime, 0.02);
+      }
+    }
+
+    async loadSampleForShape(shapeId, file) {
+      this.init();
+      const arrayBuf = await file.arrayBuffer();
+      const audioBuf = await this.ctx.decodeAudioData(arrayBuf);
+      this.samples.set(shapeId, { buffer: audioBuf, name: file.name });
+      return { name: file.name, duration: audioBuf.duration };
+    }
+
+    clearSampleForShape(shapeId) {
+      this.samples.delete(shapeId);
+    }
+
+    hasSample(shapeId) {
+      return this.samples.has(shapeId);
+    }
+
+    getSampleName(shapeId) {
+      const entry = this.samples.get(shapeId);
+      return entry ? entry.name : null;
+    }
+
+    trigger(evt) {
+      if (!this.ctx || this.muted) return;
+      if (this.ctx.state !== 'running') {
+        this.ctx.resume().catch(() => {});
+      }
+      const now = this.ctx.currentTime;
+      const t = Math.max(now + 0.004, evt.when);
+      const shape = evt.shape;
+
+      // Velocity is already humanized in engine.js so MIDI Out and Audio match!
+      // Apply pitch & timbre randomization here.
+      const randPitchCents = shape.randPitch || 0;
+      const randTimbreAmt = shape.randTimbre || 0;
+
+      // Expressive acoustic velocity response (soft ghost notes feel truly intimate; accents shine!)
+      const rawVel = Math.max(0.05, Math.min(1.0, evt.velocity));
+      const vel = Math.pow(rawVel, 1.38);
+      const pitchDetuneCents = (Math.random() * 2 - 1) * randPitchCents;
+      const driftTimbre = evt.driftTimbre || 0;
+      const timbreJitter = Math.max(-1, Math.min(1, (Math.random() * 2 - 1) * randTimbreAmt + driftTimbre));
+
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-0.85, Math.min(0.85, evt.pan || 0)), t);
+      panner.connect(this.voiceBus);
+
+      // Actively strum Mutable Instruments Rings resonator on every note when Rings Send > 0!
+      if (this.ringsParams.send > 0.005) {
+        this._triggerRingsVoice(t, evt.midiNote, vel, evt.pan || 0);
+      }
+
+      if (shape.soundMode === 'sample' && this.samples.has(shape.id)) {
+        this._playSample(t, shape, evt.midiNote, vel, pitchDetuneCents, timbreJitter, panner);
+        return;
+      }
+
+      const freq = midiToFreq(evt.midiNote) * Math.pow(2, pitchDetuneCents / 1200);
+      const synthType = shape.synthType || 'warmfm';
+      const orbNorm = evt.orbNorm !== undefined ? evt.orbNorm : 0.5;
+
+      switch (synthType) {
+        case 'warmfm':    this._playWarmFM(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'lush':      this._playLushSpectrum(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'prophet':   this._playProphetPad(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'kalimba':   this._playKalimba(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'feltpiano': this._playFeltPiano(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'handpan':   this._playHandpan(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'starbell':  this._playStarlightBell(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'celesta':   this._playSoftCelesta(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'nylon':     this._playWarmNylon(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        case 'marimba':   this._playVelvetMarimba(t, freq, vel, timbreJitter, orbNorm, panner); break;
+        default:          this._playWarmFM(t, freq, vel, timbreJitter, orbNorm, panner); break;
+      }
+    }
+
+    _playSample(t, shape, midiNote, vel, detuneCents, timbreJitter, dest) {
+      const entry = this.samples.get(shape.id);
+      if (!entry) return;
+
+      const src = this.ctx.createBufferSource();
+      src.buffer = entry.buffer;
+
+      const semitoneShift = shape.pitchTrackSample ? (midiNote - 60) : 0;
+      const totalCents = semitoneShift * 100 + detuneCents;
+      src.playbackRate.setValueAtTime(Math.pow(2, totalCents / 1200), t);
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      const baseCutoff = shape.sampleCutoff || 9500;
+      const cutoff = Math.max(300, Math.min(18000, baseCutoff * Math.pow(2, timbreJitter * 2.2)));
+      filter.frequency.setValueAtTime(cutoff, t);
+      filter.Q.setValueAtTime(0.8 + Math.max(0, timbreJitter) * 2.5, t);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(vel * 0.85, t + 0.004);
+      const dur = Math.min(4.0, entry.buffer.duration / src.playbackRate.value);
+      gain.gain.setValueAtTime(vel * 0.85, t + Math.max(0.02, dur - 0.04));
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.02);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(dest);
+
+      src.start(t);
+      src.stop(t + dur + 0.05);
+    }
+
+    // 0. Lush Per-Orb Evolving Synth (restored original sparkling resonant spectrum + subtle bass balance!)
+    // orbNorm: 0 (top/highest pendulum) -> 1 (bottom/lowest pendulum, warm C2 bass anchor)
+    _playLushSpectrum(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const oscA = this.ctx.createOscillator();
+      const oscB = this.ctx.createOscillator();
+      const oscHarm = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const harmGain = this.ctx.createGain();
+      const env = this.ctx.createGain();
+
+      // Smooth timbre morph across the vertical pendulum array:
+      // Bottom orbs (orbNorm near 1, warm bass): rich sub-sine + gentle octave/analog warmth
+      // Mid orbs: lush detuned triangle/saw + warm 5th/octave bloom
+      // Top orbs (orbNorm near 0, highs): airy crystalline sine/triangle + shimmering overtone
+      const brightness = 1 - orbNorm;
+      const isDeepBass = freq < 95;
+
+      oscA.type = isDeepBass ? 'sine' : (orbNorm < 0.35 ? 'sine' : (orbNorm < 0.72 ? 'triangle' : 'sawtooth'));
+      oscB.type = isDeepBass ? 'triangle' : (orbNorm < 0.5 ? 'triangle' : 'sine');
+      oscHarm.type = 'sine';
+
+      const detuneCents = isDeepBass ? 3 : (4 + orbNorm * 9);
+      oscA.frequency.setValueAtTime(freq * Math.pow(2, -detuneCents / 1200), t);
+      oscB.frequency.setValueAtTime(freq * Math.pow(2, detuneCents / 1200), t);
+
+      // Give deep bass a warm 2x octave overtone; upper/mid orbs shimmer with 2x / 3x / warm 5th (1.5x)
+      const harmMult = isDeepBass ? 2.0 : (orbNorm < 0.3 ? 2.0 : (orbNorm < 0.65 ? 3.0 : 1.5));
+      oscHarm.frequency.setValueAtTime(freq * harmMult, t);
+      const tNorm = (timbreJitter + 1) * 0.5; // 0 (velvet dark) .. 0.5 (neutral) .. 1 (crystalline bright)
+      const harmLevel = isDeepBass
+        ? (0.14 + tNorm * 0.28)
+        : (0.02 + brightness * 0.12 + tNorm * 0.20);
+      harmGain.gain.setValueAtTime(harmLevel, t);
+
+      // Warm resonant lowpass envelope that responds clearly to Timbre Rand!
+      filter.type = 'lowpass';
+      const cutMult = Math.pow(2.2, timbreJitter * 1.45); // ~0.32x darker <-> ~3.1x brighter!
+      const baseCut = (isDeepBass
+        ? Math.max(180, freq * 4.2)
+        : freq * (2.2 + brightness * 4.2)) * cutMult;
+      const peakCut = Math.max(180, Math.min(11000, baseCut));
+      const restCut = Math.max(110, freq * (isDeepBass ? 2.0 : (1.1 + brightness * 0.95)) * (0.65 + tNorm * 0.7));
+      filter.frequency.setValueAtTime(restCut, t);
+      filter.frequency.linearRampToValueAtTime(peakCut, t + 0.025 + orbNorm * 0.045);
+      filter.frequency.exponentialRampToValueAtTime(restCut, t + 1.3 + orbNorm * 0.7);
+      filter.Q.setValueAtTime(isDeepBass ? 1.2 : (1.1 + brightness * 1.4 + tNorm * 0.8), t);
+
+      // Crisp-velvet attack + glowing decay with subtle bass weight so highs never overpower lows
+      const attack = 0.012 + orbNorm * 0.030;
+      const decay = 1.45 + orbNorm * 1.05;
+      const registerTilt = 0.84 + orbNorm * 0.30;
+      const level = vel * (isDeepBass ? 0.44 : 0.28) * registerTilt;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(level, t + attack);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      oscA.connect(filter);
+      oscB.connect(filter);
+      oscHarm.connect(harmGain);
+      harmGain.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      oscA.start(t);
+      oscB.start(t);
+      oscHarm.start(t);
+      oscA.stop(t + decay + 0.06);
+      oscB.stop(t + decay + 0.06);
+      oscHarm.stop(t + decay + 0.06);
+    }
+
+    // 0a. Silky Analog Pad (Rebuilt Prophet-inspired warm pad — ZERO chorusy wobble or mono phase-cancellation!)
+    // Pure phase-coherent warm saw + triangle + fundamental sine through a creamy 24dB/oct lowpass bloom!
+    _playProphetPad(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const oscSaw = this.ctx.createOscillator();
+      const oscTri = this.ctx.createOscillator();
+      const oscSub = this.ctx.createOscillator();
+      const sawGain = this.ctx.createGain();
+      const triGain = this.ctx.createGain();
+      const subGain = this.ctx.createGain();
+      const filter1 = this.ctx.createBiquadFilter();
+      const filter2 = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      const isDeepBass = freq < 110;
+
+      // Exact phase-locked oscillators (no beating, no phaser notch, pure warm analog silk!)
+      oscSaw.type = 'sawtooth';
+      oscTri.type = 'triangle';
+      oscSub.type = 'sine';
+
+      oscSaw.frequency.setValueAtTime(freq, t);
+      oscTri.frequency.setValueAtTime(freq, t);
+      // Warm gentle octave-below cushion ONLY on upper/mid notes (bass stays tight on fundamental)
+      oscSub.frequency.setValueAtTime(isDeepBass ? freq : freq * 0.5, t);
+
+      sawGain.gain.setValueAtTime(isDeepBass ? 0.32 : 0.42, t);
+      triGain.gain.setValueAtTime(0.46, t);
+      subGain.gain.setValueAtTime(isDeepBass ? 0.44 : 0.24, t);
+
+      // Creamy cascaded 24dB/oct analog lowpass filter with clear Timbre Rand sweep!
+      filter1.type = 'lowpass';
+      filter2.type = 'lowpass';
+      const tNorm = (timbreJitter + 1) * 0.5;
+      const cutScale = Math.pow(2.3, timbreJitter * 1.35);
+      const startCut = Math.max(140, Math.min(1100, freq * (isDeepBass ? 1.35 : 1.1) * (0.65 + tNorm * 0.7)));
+      const peakCut = Math.max(220, Math.min(4800, freq * (2.7 + (1 - norm) * 0.8) * cutScale));
+      const tailCut = Math.max(130, Math.min(950, freq * 1.15 * (0.7 + tNorm * 0.6)));
+
+      const filtAtk = Math.max(0.12, (0.34 - timbreJitter * 0.14) + norm * 0.14);
+      const decay = 3.1 + norm * 0.8;
+
+      for (const flt of [filter1, filter2]) {
+        flt.frequency.setValueAtTime(startCut, t);
+        flt.frequency.linearRampToValueAtTime(peakCut, t + filtAtk);
+        flt.frequency.exponentialRampToValueAtTime(tailCut, t + decay * 0.9);
+      }
+      filter1.Q.setValueAtTime(0.95, t);
+      filter2.Q.setValueAtTime(0.75, t);
+
+      const ampAtk = 0.20 + norm * 0.10;
+      const registerTilt = 0.80 + norm * 0.38;
+      const level = vel * (isDeepBass ? 0.34 : 0.24) * registerTilt;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(level, t + ampAtk);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      oscSaw.connect(sawGain); sawGain.connect(filter1);
+      oscTri.connect(triGain); triGain.connect(filter1);
+      oscSub.connect(subGain); subGain.connect(filter1);
+      filter1.connect(filter2);
+      filter2.connect(env);
+      env.connect(dest);
+
+      oscSaw.start(t); oscTri.start(t); oscSub.start(t);
+      oscSaw.stop(t + decay + 0.08);
+      oscTri.stop(t + decay + 0.08);
+      oscSub.stop(t + decay + 0.08);
+    }
+
+    // 0b. Soft Celesta / Music Box (pure, intimate studio celesta — crystal whisper + glowing sine tail)
+    _playSoftCelesta(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const fund = this.ctx.createOscillator();
+      const oct = this.ctx.createOscillator();
+      const bell = this.ctx.createOscillator();
+      const envFund = this.ctx.createGain();
+      const envOct = this.ctx.createGain();
+      const envBell = this.ctx.createGain();
+
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      fund.type = 'sine';
+      oct.type = 'sine';
+      bell.type = 'triangle';
+      fund.frequency.setValueAtTime(freq, t);
+      oct.frequency.setValueAtTime(freq * 2.0, t);
+      bell.frequency.setValueAtTime(Math.min(11000, freq * 4.0), t);
+
+      const tNorm = (timbreJitter + 1) * 0.5;
+      const tilt = 0.76 + norm * 0.40;
+      const decay = 1.9 + norm * 0.65;
+
+      envFund.gain.setValueAtTime(0.0001, t);
+      envFund.gain.linearRampToValueAtTime(vel * 0.36 * tilt, t + 0.006);
+      envFund.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      // Timbre Rand morphs smoothly from warm muted music-box (0) -> sparkling crystal celesta (1)!
+      envOct.gain.setValueAtTime(0.0001, t);
+      envOct.gain.linearRampToValueAtTime(vel * (0.02 + tNorm * 0.28) * tilt, t + 0.004);
+      envOct.gain.exponentialRampToValueAtTime(0.0001, t + 0.32 + tNorm * 0.38);
+
+      envBell.gain.setValueAtTime(0.0001, t);
+      envBell.gain.linearRampToValueAtTime(vel * (0.008 + tNorm * 0.15) * tilt, t + 0.002);
+      envBell.gain.exponentialRampToValueAtTime(0.0001, t + 0.06 + tNorm * 0.12);
+
+      fund.connect(envFund); oct.connect(envOct); bell.connect(envBell);
+      envFund.connect(dest); envOct.connect(dest); envBell.connect(dest);
+
+      fund.start(t); oct.start(t); bell.start(t);
+      fund.stop(t + decay + 0.05); oct.stop(t + 0.54); bell.stop(t + 0.14);
+    }
+
+    // 0c. Warm Nylon Harp (soft finger-plucked acoustic nylon string — warm, zero buzzy harshness!)
+    _playWarmNylon(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const body = this.ctx.createOscillator();
+      const string = this.ctx.createOscillator();
+      const strGain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      body.type = 'sine';
+      string.type = 'triangle';
+      body.frequency.setValueAtTime(freq, t);
+      string.frequency.setValueAtTime(freq * 2.0, t);
+
+      const tNorm = (timbreJitter + 1) * 0.5;
+      strGain.gain.setValueAtTime(0.06 + tNorm * 0.48, t);
+      strGain.gain.exponentialRampToValueAtTime(0.02 + tNorm * 0.05, t + 0.36);
+
+      filter.type = 'lowpass';
+      const peakCut = Math.max(240, Math.min(7200, freq * 3.8 * Math.pow(2.4, timbreJitter * 1.3)));
+      filter.frequency.setValueAtTime(peakCut, t);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(160, freq * (1.1 + tNorm * 0.9)), t + 0.85);
+      filter.Q.setValueAtTime(0.8 + tNorm * 0.7, t);
+
+      const tilt = 0.78 + norm * 0.38;
+      const decay = 1.65 + norm * 0.65;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.38 * tilt, t + 0.007);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      body.connect(filter);
+      string.connect(strGain); strGain.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      body.start(t); string.start(t);
+      body.stop(t + decay + 0.05); string.stop(t + decay + 0.05);
+    }
+
+    // 0d. Velvet Wood Marimba (warm rosewood mallet + silky rounded vibes tail)
+    _playVelvetMarimba(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const fund = this.ctx.createOscillator();
+      const wood = this.ctx.createOscillator();
+      const envFund = this.ctx.createGain();
+      const envWood = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      fund.type = 'sine';
+      wood.type = 'triangle';
+      fund.frequency.setValueAtTime(freq, t);
+      wood.frequency.setValueAtTime(Math.min(8500, freq * 4.0), t);
+
+      const tNorm = (timbreJitter + 1) * 0.5;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.max(220, Math.min(6800, freq * 3.6 * Math.pow(2.3, timbreJitter * 1.35))), t);
+
+      const tilt = 0.80 + norm * 0.38;
+      const decay = 1.15 + norm * 0.55;
+      envFund.gain.setValueAtTime(0.0001, t);
+      envFund.gain.linearRampToValueAtTime(vel * 0.42 * tilt, t + 0.005);
+      envFund.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      // Timbre Rand morphs smoothly from soft yarn mallet -> crisp bright rosewood mallet!
+      envWood.gain.setValueAtTime(0.0001, t);
+      envWood.gain.linearRampToValueAtTime(vel * (0.02 + tNorm * 0.28) * tilt, t + 0.003);
+      envWood.gain.exponentialRampToValueAtTime(0.0001, t + 0.04 + tNorm * 0.045);
+
+      fund.connect(envFund); wood.connect(envWood);
+      envFund.connect(filter); envWood.connect(filter);
+      filter.connect(dest);
+
+      fund.start(t); wood.start(t);
+      fund.stop(t + decay + 0.05); wood.stop(t + 0.08);
+    }
+
+    // 0b. Velvet Choir Pad (slow-blooming 3-osc ambient synth pad)
+    _playVelvetPad(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const o1 = this.ctx.createOscillator();
+      const o2 = this.ctx.createOscillator();
+      const o3 = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      o1.type = 'sawtooth';
+      o2.type = 'triangle';
+      o3.type = 'sine';
+      o1.frequency.setValueAtTime(freq * Math.pow(2, -9 / 1200), t);
+      o2.frequency.setValueAtTime(freq * Math.pow(2, 9 / 1200), t);
+      o3.frequency.setValueAtTime(freq * 0.5, t);
+
+      filter.type = 'lowpass';
+      const cut = Math.max(260, Math.min(4800, freq * (2.6 + timbreJitter * 1.6)));
+      filter.frequency.setValueAtTime(Math.max(160, freq * 1.1), t);
+      filter.frequency.linearRampToValueAtTime(cut, t + 0.35);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(150, freq * 1.0), t + 2.8);
+      filter.Q.setValueAtTime(1.1, t);
+
+      const tilt = 0.78 + orbNorm * 0.36;
+      const decay = 3.0;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.22 * tilt, t + 0.22);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      o1.connect(filter);
+      o2.connect(filter);
+      o3.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      o1.start(t); o2.start(t); o3.start(t);
+      o1.stop(t + decay + 0.08);
+      o2.stop(t + decay + 0.08);
+      o3.stop(t + decay + 0.08);
+    }
+
+    // 3. Warm Kalimba (organic thumb-piano tine + soft wooden knock, expressive Timbre Rand!)
+    _playKalimba(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const body = this.ctx.createOscillator();
+      const tine = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const envBody = this.ctx.createGain();
+      const envTine = this.ctx.createGain();
+
+      const tNorm = (timbreJitter + 1) * 0.5;
+      body.type = 'sine';
+      tine.type = 'triangle';
+      body.frequency.setValueAtTime(freq, t);
+      tine.frequency.setValueAtTime(freq * 2.92, t);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.max(320, Math.min(8200, freq * 3.8 * Math.pow(2.3, timbreJitter * 1.35))), t);
+
+      const tilt = 0.78 + orbNorm * 0.38;
+      const decay = 1.25 + orbNorm * 0.35;
+      envBody.gain.setValueAtTime(0.0001, t);
+      envBody.gain.linearRampToValueAtTime(vel * 0.40 * tilt, t + 0.005);
+      envBody.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      envTine.gain.setValueAtTime(0.0001, t);
+      envTine.gain.linearRampToValueAtTime(vel * (0.03 + tNorm * 0.30) * tilt, t + 0.003);
+      envTine.gain.exponentialRampToValueAtTime(0.0001, t + 0.10 + tNorm * 0.14);
+
+      body.connect(envBody); tine.connect(envTine);
+      envBody.connect(filter); envTine.connect(filter);
+      filter.connect(dest);
+      body.start(t); tine.start(t);
+      body.stop(t + decay + 0.05); tine.stop(t + 0.28);
+    }
+
+    // 7. Felt Soft Piano (intimate studio felt hammer warmth — Nils Frahm style!)
+    _playFeltPiano(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const o1 = this.ctx.createOscillator();
+      const o2 = this.ctx.createOscillator();
+      const o3 = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const o3Gain = this.ctx.createGain();
+      const env = this.ctx.createGain();
+
+      o1.type = 'triangle';
+      o2.type = 'sine';
+      o3.type = 'sine';
+      o1.frequency.setValueAtTime(freq * 0.999, t);
+      o2.frequency.setValueAtTime(freq * 1.0015, t);
+      const tNorm = (timbreJitter + 1) * 0.5;
+      o3.frequency.setValueAtTime(freq * 2.0, t);
+      o3Gain.gain.setValueAtTime(0.04 + tNorm * 0.40, t);
+
+      filter.type = 'lowpass';
+      const cut = Math.max(190, Math.min(6200, freq * 3.0 * Math.pow(2.4, timbreJitter * 1.35)));
+      filter.frequency.setValueAtTime(cut, t);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(150, freq * (1.1 + tNorm * 0.65)), t + 1.1);
+      filter.Q.setValueAtTime(0.7, t);
+
+      const tilt = 0.78 + orbNorm * 0.42;
+      const decay = 1.9 + orbNorm * 0.9;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + 0.012);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      o1.connect(filter);
+      o2.connect(filter);
+      o3.connect(o3Gain);
+      o3Gain.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      o1.start(t); o2.start(t); o3.start(t);
+      o1.stop(t + decay + 0.06); o2.stop(t + decay + 0.06); o3.stop(t + decay + 0.06);
+    }
+
+    // 8. Ethereal Glass Harp (silky bowed crystal singing glass)
+    _playGlassHarp(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const o1 = this.ctx.createOscillator();
+      const o2 = this.ctx.createOscillator();
+      const o3 = this.ctx.createOscillator();
+      const g2 = this.ctx.createGain();
+      const g3 = this.ctx.createGain();
+      const env = this.ctx.createGain();
+
+      o1.type = 'sine';
+      o2.type = 'sine';
+      o3.type = 'sine';
+      o1.frequency.setValueAtTime(freq, t);
+      o2.frequency.setValueAtTime(freq * 2.002, t);
+      o3.frequency.setValueAtTime(Math.min(12000, freq * 3.0), t);
+
+      g2.gain.setValueAtTime(0.22 + timbreJitter * 0.08, t);
+      g3.gain.setValueAtTime(0.07 + Math.max(0, timbreJitter * 0.06), t);
+
+      const tilt = 0.75 + orbNorm * 0.40;
+      const decay = 2.6 + orbNorm * 0.6;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.28 * tilt, t + 0.14);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      o1.connect(env);
+      o2.connect(g2); g2.connect(env);
+      o3.connect(g3); g3.connect(env);
+      env.connect(dest);
+
+      o1.start(t); o2.start(t); o3.start(t);
+      o1.stop(t + decay + 0.08); o2.stop(t + decay + 0.08); o3.stop(t + decay + 0.08);
+    }
+
+    // 9. Analog Tape Brass (lush CS-80 / Juno warm blooming synth brass)
+    _playWarmBrass(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const o1 = this.ctx.createOscillator();
+      const o2 = this.ctx.createOscillator();
+      const sub = this.ctx.createOscillator();
+      const subG = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      o1.type = 'sawtooth';
+      o2.type = 'sawtooth';
+      sub.type = 'sine';
+      o1.frequency.setValueAtTime(freq * Math.pow(2, -7 / 1200), t);
+      o2.frequency.setValueAtTime(freq * Math.pow(2, 7 / 1200), t);
+      sub.frequency.setValueAtTime(freq * 0.5, t);
+      subG.gain.setValueAtTime(0.28, t);
+
+      filter.type = 'lowpass';
+      const peak = Math.max(320, Math.min(5200, freq * (4.0 + timbreJitter * 1.8)));
+      filter.frequency.setValueAtTime(Math.max(160, freq * 1.1), t);
+      filter.frequency.linearRampToValueAtTime(peak, t + 0.16);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(150, freq * 1.3), t + 2.1);
+      filter.Q.setValueAtTime(1.4, t);
+
+      const tilt = 0.74 + orbNorm * 0.42;
+      const decay = 2.3;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.21 * tilt, t + 0.09);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      o1.connect(filter); o2.connect(filter);
+      sub.connect(subG); subG.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      o1.start(t); o2.start(t); sub.start(t);
+      o1.stop(t + decay + 0.08); o2.stop(t + decay + 0.08); sub.stop(t + decay + 0.08);
+    }
+
+    // 10. Hang Drum / Handpan (resonant melodic steel drum with expressive Timbre Rand bloom!)
+    _playHandpan(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const f1 = this.ctx.createOscillator();
+      const f2 = this.ctx.createOscillator();
+      const f3 = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const e1 = this.ctx.createGain();
+      const e2 = this.ctx.createGain();
+      const e3 = this.ctx.createGain();
+
+      const tNorm = (timbreJitter + 1) * 0.5;
+      f1.type = 'sine';
+      f2.type = 'sine';
+      f3.type = 'triangle';
+      f1.frequency.setValueAtTime(freq, t);
+      f2.frequency.setValueAtTime(freq * 2.0, t);
+      f3.frequency.setValueAtTime(freq * 2.996, t);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.max(300, Math.min(8200, freq * 4.0 * Math.pow(2.3, timbreJitter * 1.35))), t);
+
+      const tilt = 0.80 + orbNorm * 0.36;
+      const d1 = 1.8 + orbNorm * 0.5;
+      e1.gain.setValueAtTime(0.0001, t);
+      e1.gain.linearRampToValueAtTime(vel * 0.38 * tilt, t + 0.006);
+      e1.gain.exponentialRampToValueAtTime(0.0001, t + d1);
+
+      e2.gain.setValueAtTime(0.0001, t);
+      e2.gain.linearRampToValueAtTime(vel * (0.04 + tNorm * 0.30) * tilt, t + 0.005);
+      e2.gain.exponentialRampToValueAtTime(0.0001, t + 0.55 + tNorm * 0.55);
+
+      e3.gain.setValueAtTime(0.0001, t);
+      e3.gain.linearRampToValueAtTime(vel * (0.015 + tNorm * 0.18) * tilt, t + 0.004);
+      e3.gain.exponentialRampToValueAtTime(0.0001, t + 0.28 + tNorm * 0.30);
+
+      f1.connect(e1); f2.connect(e2); f3.connect(e3);
+      e1.connect(filter); e2.connect(filter); e3.connect(filter);
+      filter.connect(dest);
+      f1.start(t); f2.start(t); f3.start(t);
+      f1.stop(t + d1 + 0.05); f2.stop(t + 1.15); f3.stop(t + 0.62);
+    }
+
+    // 11. Shimmering Starlight Bell (warm dreamy vibraphone-bell hybrid with expressive Timbre Rand!)
+    _playStarlightBell(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const car = this.ctx.createOscillator();
+      const mod = this.ctx.createOscillator();
+      const modG = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      const tNorm = (timbreJitter + 1) * 0.5;
+      car.type = 'sine';
+      mod.type = 'sine';
+      car.frequency.setValueAtTime(freq, t);
+      mod.frequency.setValueAtTime(freq * 3.0, t);
+
+      const idx = Math.max(4, freq * (0.12 + tNorm * 1.35) * vel);
+      modG.gain.setValueAtTime(idx, t);
+      modG.gain.exponentialRampToValueAtTime(1.0, t + 0.32 + tNorm * 0.35);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.max(360, Math.min(9800, freq * 4.5 * Math.pow(2.3, timbreJitter * 1.3))), t);
+
+      const tilt = 0.74 + orbNorm * 0.40;
+      const decay = 2.1 + orbNorm * 0.5;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + 0.010);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      mod.connect(modG);
+      modG.connect(car.frequency);
+      car.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      car.start(t); mod.start(t);
+      car.stop(t + decay + 0.06); mod.stop(t + decay + 0.06);
+    }
+
+    // 12. Celestial Organ Drone (warm breathy ambient drawbar organ)
+    _playCelestialOrgan(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const drawbars = [0.5, 1.0, 2.0, 3.0];
+      const weights = [0.22, 0.32, 0.14, 0.06 + Math.max(0, timbreJitter * 0.06)];
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.max(400, Math.min(4200, freq * 3.4)), t);
+
+      const tilt = 0.74 + orbNorm * 0.40;
+      const decay = 2.4;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.30 * tilt, t + 0.11);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      filter.connect(env);
+      env.connect(dest);
+
+      drawbars.forEach((mult, idx) => {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = idx === 1 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(freq * mult * (1 + (idx - 1.5) * 0.0012), t);
+        g.gain.setValueAtTime(weights[idx], t);
+        osc.connect(g);
+        g.connect(filter);
+        osc.start(t);
+        osc.stop(t + decay + 0.08);
+      });
+    }
+
+    // 0b. Deep Lush Bass Core (warm, resonant, low sub-bass anchor)
+    _playDeepLushBass(t, freq, vel, timbreJitter, dest) {
+      const sub = this.ctx.createOscillator();
+      const warm = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const warmGain = this.ctx.createGain();
+      const env = this.ctx.createGain();
+
+      // Force into deep bass register (~45 Hz – 115 Hz)
+      let f = freq;
+      while (f > 115) f *= 0.5;
+      while (f < 42) f *= 2.0;
+
+      sub.type = 'sine';
+      warm.type = 'sawtooth';
+      sub.frequency.setValueAtTime(f, t);
+      warm.frequency.setValueAtTime(f * 1.003, t); // gentle analog beat
+
+      warmGain.gain.setValueAtTime(0.32, t);
+
+      filter.type = 'lowpass';
+      const peakCut = Math.max(140, Math.min(520, f * (3.2 + timbreJitter * 1.5)));
+      filter.frequency.setValueAtTime(f * 1.4, t);
+      filter.frequency.linearRampToValueAtTime(peakCut, t + 0.05);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(90, f * 1.2), t + 1.8);
+      filter.Q.setValueAtTime(1.8, t);
+
+      const decay = 2.2;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.52, t + 0.035);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      sub.connect(env);
+      warm.connect(warmGain);
+      warmGain.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      sub.start(t);
+      warm.start(t);
+      sub.stop(t + decay + 0.08);
+      warm.stop(t + decay + 0.08);
+    }
+
+    // 1. Crystal / Glass Bell (bright shimmering FM overtone)
+    _playGlassBell(t, freq, vel, timbreJitter, dest) {
+      const car = this.ctx.createOscillator();
+      const mod = this.ctx.createOscillator();
+      const modGain = this.ctx.createGain();
+      const env = this.ctx.createGain();
+
+      car.type = 'sine';
+      mod.type = 'sine';
+      car.frequency.setValueAtTime(freq, t);
+      const ratio = 2.756 + timbreJitter * 0.45;
+      mod.frequency.setValueAtTime(freq * Math.max(1.5, ratio), t);
+
+      const index = Math.max(20, freq * (1.8 + timbreJitter * 1.2) * vel);
+      modGain.gain.setValueAtTime(index, t);
+      modGain.gain.exponentialRampToValueAtTime(0.5, t + 0.35);
+
+      const decay = 1.45 + Math.max(-0.4, timbreJitter * 0.4);
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.38, t + 0.004);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      mod.connect(modGain);
+      modGain.connect(car.frequency);
+      car.connect(env);
+      env.connect(dest);
+
+      car.start(t);
+      mod.start(t);
+      car.stop(t + decay + 0.05);
+      mod.stop(t + decay + 0.05);
+    }
+
+    // 2. Woody Marimba / Kalimba Mallet (fundamental + woody 4th harmonic transient)
+    _playMarimba(t, freq, vel, timbreJitter, dest) {
+      const osc1 = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const env1 = this.ctx.createGain();
+      const env2 = this.ctx.createGain();
+
+      osc1.type = 'sine';
+      osc2.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, t);
+      osc2.frequency.setValueAtTime(freq * 4.0, t);
+
+      const decay = 0.55 + Math.max(-0.15, timbreJitter * 0.25);
+      env1.gain.setValueAtTime(0.0001, t);
+      env1.gain.linearRampToValueAtTime(vel * 0.45, t + 0.003);
+      env1.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      env2.gain.setValueAtTime(0.0001, t);
+      env2.gain.linearRampToValueAtTime(vel * (0.20 + Math.max(-0.1, timbreJitter * 0.15)), t + 0.002);
+      env2.gain.exponentialRampToValueAtTime(0.0001, t + 0.065);
+
+      osc1.connect(env1);
+      osc2.connect(env2);
+      env1.connect(dest);
+      env2.connect(dest);
+
+      osc1.start(t);
+      osc2.start(t);
+      osc1.stop(t + decay + 0.04);
+      osc2.stop(t + 0.09);
+    }
+
+    // 6. Plucked Harp / Acoustic String (crisp resonant saw-triangle pluck, bass-weighted)
+    _playPluck(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const osc = this.ctx.createOscillator();
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+
+      filter.type = 'lowpass';
+      const peakCut = Math.max(460, Math.min(9500, freq * (6.2 + timbreJitter * 3.5)));
+      filter.frequency.setValueAtTime(peakCut, t);
+      filter.frequency.exponentialRampToValueAtTime(Math.max(160, freq * 1.25), t + 0.42);
+      filter.Q.setValueAtTime(2.2, t);
+
+      const tilt = 0.76 + (orbNorm !== undefined ? orbNorm : 0.5) * 0.40;
+      const decay = 1.2;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.32 * tilt, t + 0.005);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      osc.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      osc.start(t);
+      osc.stop(t + decay + 0.05);
+    }
+
+    // 1. Warm FM Rhodes (Default! Vintage suitcase tine warmth + gentle stereo body & bass tilt)
+    _playWarmFM(t, freq, vel, timbreJitter, orbNorm, dest) {
+      const car = this.ctx.createOscillator();
+      const mod = this.ctx.createOscillator();
+      const warmSub = this.ctx.createOscillator();
+      const modGain = this.ctx.createGain();
+      const subGain = this.ctx.createGain();
+      const filter = this.ctx.createBiquadFilter();
+      const env = this.ctx.createGain();
+
+      const norm = orbNorm !== undefined ? orbNorm : 0.5;
+      const tNorm = (timbreJitter + 1) * 0.5;
+      car.type = 'sine';
+      mod.type = 'sine';
+      warmSub.type = 'sine';
+      car.frequency.setValueAtTime(freq, t);
+      mod.frequency.setValueAtTime(freq * 2.0, t);
+      warmSub.frequency.setValueAtTime(freq * 1.0025, t); // silky stereo chorused warmth
+
+      // Expressive Timbre Rand: morphs smoothly from dark velvety Rhodes body -> crisp bell-like suitcase tine!
+      const modAmt = Math.max(5, freq * (0.20 + tNorm * 1.65) * Math.max(0.35, vel));
+      modGain.gain.setValueAtTime(modAmt, t);
+      modGain.gain.exponentialRampToValueAtTime(Math.max(1.2, freq * 0.035), t + 0.45 + tNorm * 0.35);
+
+      subGain.gain.setValueAtTime(0.32, t);
+
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(Math.min(9200, Math.max(240, freq * 4.8 * Math.pow(2.3, timbreJitter * 1.35))), t);
+
+      const tilt = 0.74 + norm * 0.46; // Rich warm bass, silky smooth highs!
+      const decay = 1.95 + norm * 0.65;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + 0.011);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      mod.connect(modGain);
+      modGain.connect(car.frequency);
+      car.connect(filter);
+      warmSub.connect(subGain);
+      subGain.connect(filter);
+      filter.connect(env);
+      env.connect(dest);
+
+      car.start(t);
+      mod.start(t);
+      warmSub.start(t);
+      car.stop(t + decay + 0.06);
+      mod.stop(t + decay + 0.06);
+      warmSub.stop(t + decay + 0.06);
+    }
+
+    // 5. Soft Tuned Rim / Woodblock Percussion
+    _playSoftPerc(t, freq, vel, timbreJitter, dest) {
+      const osc = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      const pitchStart = Math.max(180, freq * (1.6 + timbreJitter * 0.4));
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(pitchStart, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(120, freq * 0.9), t + 0.045);
+
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.48, t + 0.002);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+
+      osc.connect(env);
+      env.connect(dest);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    }
+
+    // 6. Deep Sub / Singing Bowl
+    _playSubPulse(t, freq, vel, timbreJitter, dest) {
+      const osc = this.ctx.createOscillator();
+      const overtone = this.ctx.createOscillator();
+      const env = this.ctx.createGain();
+      const ovGain = this.ctx.createGain();
+
+      let f = freq;
+      while (f > 220) f *= 0.5;
+      while (f < 55) f *= 2.0;
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, t);
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(f * 2.0, t);
+
+      ovGain.gain.setValueAtTime(0.18 + Math.max(0, timbreJitter * 0.15), t);
+
+      const decay = 1.65;
+      env.gain.setValueAtTime(0.0001, t);
+      env.gain.linearRampToValueAtTime(vel * 0.44, t + 0.015);
+      env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+
+      osc.connect(env);
+      overtone.connect(ovGain);
+      ovGain.connect(env);
+      env.connect(dest);
+
+      osc.start(t);
+      overtone.start(t);
+      osc.stop(t + decay + 0.05);
+      overtone.stop(t + decay + 0.05);
+    }
+  }
+
+  global.PolyAudio = {
+    SCALES,
+    NOTE_NAMES,
+    midiToFreq,
+    midiToName,
+    scaleDegreeToMidi,
+    PolyAudioEngine
+  };
+})(window);

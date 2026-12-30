@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#04060d" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Polyrhythm" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <title>Polyrhythm — Kinetic Generative Instrument</title>
+  <link rel="stylesheet" href="styles.css?v=21" />
+</head>
+<body>
+  <div id="stageRoot" class="stage-root">
+    <!-- Full-Bleed Layered Visual Stage: GPU WebGL2 Fractal + 2D Luminous Kinetic Overlay -->
+    <canvas id="fractalCanvas"></canvas>
+    <canvas id="polyCanvas"></canvas>
+
+    <!-- Floating Frosted-Glass Top Bar -->
+    <header class="hud-topbar">
+      <div class="brand">
+        <span class="brand-orb"></span>
+        POLYRHYTHM
+      </div>
+
+      <div class="preset-pill" data-help="Presets: Browse Factory & Saved User Presets, or click Save to snapshot your entire scene (apparatus, shapes, gravity, voices, modulators, Rings, Clouds, Reverb, Delay).">
+        <button id="btnPrevPreset" class="icon-btn" title="Previous Preset">&lsaquo;</button>
+        <select id="presetSelect"></select>
+        <button id="btnNextPreset" class="icon-btn" title="Next Preset">&rsaquo;</button>
+        <button id="btnSavePreset" class="icon-btn preset-act-btn" title="Save / Export Preset">Save</button>
+        <button id="btnDeletePreset" class="icon-btn preset-del-btn" title="Delete Selected User Preset" style="display:none">×</button>
+      </div>
+
+      <div class="hud-sep"></div>
+
+      <button id="btnPlay" class="pill-btn primary" data-help="Play / Pause (Spacebar): Starts or pauses the BPM-locked kinetic engine and WebAudio synth.">Play</button>
+      <button id="btnTestAudio" class="pill-btn" data-help="Test Sound: Plays a quick crystal chord to verify audio output.">Test</button>
+
+      <div class="hud-sep"></div>
+
+      <div class="hud-group" data-help="BPM Lock: Master tempo (30–240 BPM). All orb motion, macro-cycles, quantization ticks, and stereo delays stay mathematically locked to this tempo.">
+        <span class="hud-lbl">BPM</span>
+        <input id="bpmInput" type="number" min="30" max="240" step="1" value="112" />
+      </div>
+
+      <div class="hud-group" data-help="BPM Quantizer: Sample-accurately snaps geometric hits onto a strict musical grid (from pure unquantized OFF up to 1/128 through 1/4 and 1/2 notes) with adjustable strength.">
+        <span class="hud-lbl">Quant</span>
+        <select id="quantizeSelect">
+          <option value="OFF">OFF</option>
+          <option value="1/128" selected>1/128</option>
+          <option value="1/64">1/64</option>
+          <option value="1/32">1/32</option>
+          <option value="1/16">1/16</option>
+          <option value="1/16T">1/16T</option>
+          <option value="1/8">1/8</option>
+          <option value="1/8T">1/8T</option>
+          <option value="1/4">1/4</option>
+          <option value="1/4T">1/4T</option>
+          <option value="1/2">1/2</option>
+        </select>
+        <input id="quantStrength" class="mini-range" type="range" min="0" max="1" step="0.05" value="1" />
+        <span id="quantStrengthVal" class="mini-val">100%</span>
+      </div>
+
+      <div class="hud-group" data-help="Musical Scale: Anchors the lowest orb at Root Octave 2 (e.g. C2) and maps all orbs across 3.5 octaves of the selected scale.">
+        <span class="hud-lbl">Key</span>
+        <select id="rootSelect"></select>
+        <select id="scaleSelect"></select>
+        <button id="btnTrueScale" class="pill-btn active" style="padding:4px 9px;font-size:11px" data-help="True Scale Mode (Bar Keyboard): Flips Polyrhythm so the glowing Center Axis itself acts as a full quantized musical keyboard — amazing with Gravity Slingshot, Binary Star, and Attractors/Repellers!">True Scale: ON</button>
+        <button id="btnLogScale" class="pill-btn active" style="padding:4px 9px;font-size:11px" data-help="Faint Log Scale: Toggles the logarithmic pitch weighting and faint logarithmic ruler ticks along the Center Axis. Turn off for a clean bar & linear note spacing.">Log Scale</button>
+      </div>
+
+      <div class="spacer"></div>
+
+      <div class="meter-pill" data-help="Live Audio Output: Green dot indicates active audio engine; bar shows real-time peak output level.">
+        <div id="audioStateDot" class="audio-dot"></div>
+        <div class="meter-track"><div id="vuBar" class="meter-fill"></div></div>
+        <span id="beatReadout" class="beat-pill">BAR 01.1.1</span>
+      </div>
+
+      <button id="btnZen" class="pill-btn" data-help="Zen / Stage Mode (H): Collapses the floating docks so the glowing kinetic stage fills 100% of the window.">Zen</button>
+    </header>
+
+    <!-- Floating Left Tool Dock -->
+    <aside class="hud-left-dock">
+      <button id="btnAddCircle" class="tool-btn" data-help="Add Circle Trigger: Spawns a draggable glowing trigger ring on the canvas. Assign any synth voice or drop a WAV sample onto it.">
+        <span class="tool-dot" style="background:#38bdf8;box-shadow:0 0 8px #38bdf8"></span>+ Circle
+      </button>
+      <button id="btnAddTriangle" class="tool-btn" data-help="Add Triangle Trigger: Spawns a draggable glowing trigger prism. Orbs crossing any edge fire its sound.">
+        <span class="tool-dot" style="background:#a78bfa;box-shadow:0 0 8px #a78bfa"></span>+ Triangle
+      </button>
+      <button id="btnAddLine" class="tool-btn" data-help="Add Trigger Line: Spawns a draggable glowing laser beam. Shift+Scroll to rotate it to any angle.">
+        <span class="tool-dot" style="background:#34d399;box-shadow:0 0 8px #34d399"></span>+ Line
+      </button>
+      <div class="tool-divider"></div>
+      <button id="btnAddAttractor" class="tool-btn" data-help="Add Gravity Attractor: Pulls nearby orbs toward it and slows their local speed so they linger, drift, and hover.">
+        <span class="tool-dot" style="background:#fbbf24;box-shadow:0 0 8px #fbbf24"></span>+ Attractor
+      </button>
+      <button id="btnAddRepeller" class="tool-btn" data-help="Add Gravity Repeller: Pushes nearby orbs away and whips them faster across the Center Axis.">
+        <span class="tool-dot" style="background:#fb7185;box-shadow:0 0 8px #fb7185"></span>+ Repeller
+      </button>
+      <div class="tool-divider"></div>
+      <button id="btnReset" class="tool-btn" data-help="Reset Phase: Snaps all orbs cleanly back to Beat 1.1.1 unison alignment.">
+        <span class="tool-dot" style="background:#94a3b8"></span>Reset
+      </button>
+    </aside>
+
+    <!-- Compact Floating MIDI Out Activity Monitor -->
+    <aside class="hud-midi-pill" data-help="MIDI / Note Out Stream: Live preview of the sample-accurate polyphonic notes, velocities, and channels sent to downstream DAW instruments.">
+      <div class="midi-header">
+        <span>MIDI / Note Out</span>
+        <span id="midiLed" class="midi-led"></span>
+      </div>
+      <div id="midiLog" class="midi-log">
+        <div style="color:#64748b;font-size:10.5px">Press Play (Space)...</div>
+      </div>
+    </aside>
+
+    <!-- Collapsible Floating Frosted-Glass Bottom Dock (4 Modern Tabs) -->
+    <footer class="hud-bottom-dock">
+      <div class="dock-tabs">
+        <button class="tab-btn active" data-tab="apparatus">Apparatus <span class="tab-sub">KINETICS</span></button>
+        <button class="tab-btn" data-tab="node">Sound / Node <span id="nodeTabTag" class="tab-sub">CENTER AXIS</span></button>
+        <button class="tab-btn" data-tab="midi">MIDI / Orbs <span class="tab-sub">CHANNELS</span></button>
+        <button class="tab-btn" data-tab="mod">Mod <span id="modTabCount" class="tab-sub">MATRIX</span></button>
+        <button class="tab-btn" data-tab="rings">Rings <span class="tab-sub">RESONATOR</span></button>
+        <button class="tab-btn" data-tab="clouds">Clouds <span class="tab-sub">GRANULAR</span></button>
+        <button class="tab-btn" data-tab="reverb">Reverb <span class="tab-sub">CLOUDSEED</span></button>
+        <button class="tab-btn" data-tab="delay">Delay <span class="tab-sub">SIGNALSMITH</span></button>
+        <div class="spacer"></div>
+        <span id="gpuBadge" style="font-size:10px;color:#64748b;padding-right:6px;letter-spacing:0.06em">GPU SHADER</span>
+      </div>
+
+      <!-- Persistent Arturia Pigments-Style Mod Source Strip (Click to Arm Assign Mode, or Drag-and-Drop onto ANY Knob!) -->
+      <div id="pigmentsModStrip" class="pigments-mod-strip" data-help="Pigments Mod Strip: Click any source pill to enter ASSIGN MODE (then drag up/down on ANY knob across ANY tab to set bipolar depth!), or drag-and-drop a pill directly onto a knob. Double-click a pill to edit that source in the Mod tab!">
+        <span class="pigments-strip-lbl">MOD</span>
+        <div id="modSrcPills" class="mod-src-pills"></div>
+        <div id="assignBanner" class="assign-banner">
+          <span id="assignBannerText">ASSIGNING</span>
+          <button id="btnExitAssign" class="node-mini-btn" style="color:#fff" title="Exit Assign Mode (Esc)">Done ×</button>
+        </div>
+        <div class="macro-strip-box" data-help="Macro 1 Performance Slider: Sweep multiple parameters simultaneously across Apparatus, Rings, Clouds, Reverb, and Delay!">
+          <span class="hud-lbl" style="color:#fb7185;font-size:9px">MAC 1</span>
+          <input id="macroStripSlider" type="range" min="0" max="1" step="0.01" value="0" style="width:74px;accent-color:#fb7185;cursor:pointer" />
+          <span id="macroStripVal" class="mini-val" style="color:#fda4af;min-width:28px;font-size:10px">0%</span>
+        </div>
+      </div>
+
+      <div class="dock-panels">
+        <!-- TAB 1: APPARATUS -->
+        <div class="tab-panel active" data-panel="apparatus">
+          <div id="modePills" class="mode-pills" data-help="Kinetic Mode: Choose how the orbs weave across the glowing Center Axis.">
+            <button class="mode-pill active" data-mode="pendulum">Pendulum</button>
+            <button class="mode-pill" data-mode="gravity">Slingshot</button>
+            <button class="mode-pill" data-mode="binary">Binary Star</button>
+            <button class="mode-pill" data-mode="vortex">Tidal Well</button>
+            <button class="mode-pill" data-mode="infinity">Infinity ∞</button>
+            <button class="mode-pill" data-mode="orbit">Orbitals</button>
+            <button class="mode-pill" data-mode="wave">Wave Lanes</button>
+          </div>
+          <div id="knobsApparatus" class="knob-row"></div>
+        </div>
+
+        <!-- TAB 2: SOUND / SELECTED NODE (with Nested Node Tree Rail!) -->
+        <div class="tab-panel" data-panel="node">
+          <div id="nodeTreeRail" class="node-tree-rail" data-help="Nested Node Rail: Quickly jump between all Triggers (Axis, Circles, Triangles, Lines) and Gravity Fields (Attractors, Repellers), mute/bypass them, or locate them on stage."></div>
+          <div class="node-meta">
+            <div class="node-meta-row">
+              <span id="nodeBadge" class="node-badge">Center Axis</span>
+              <div class="spacer"></div>
+              <button id="btnDeleteShape" class="pill-btn danger" style="padding:3px 8px;font-size:10.5px">Delete</button>
+            </div>
+            <div class="node-meta-row" id="nodeVoiceRow">
+              <select id="shapeSoundMode" style="width:92px" data-help="Sound Source: Play built-in lush synth voices or a custom loaded WAV/MP3/OGG sample for this specific shape.">
+                <option value="synth">Synth</option>
+                <option value="sample">Sample</option>
+              </select>
+              <select id="shapeSynthType" style="flex:1" data-help="Synth Voice: 10 curated, relaxing, crisp & lush built-in voices (maps to DaisySP in the native C++ CLAP/VST3 plugin).">
+                <option value="warmfm" selected>Warm FM Rhodes</option>
+                <option value="lush">Lush Synth (Per-Orb)</option>
+                <option value="prophet">Silky Analog Pad</option>
+                <option value="kalimba">Warm Kalimba</option>
+                <option value="feltpiano">Felt Soft Piano</option>
+                <option value="handpan">Hang Drum / Handpan</option>
+                <option value="starbell">Starlight Bell</option>
+                <option value="celesta">Soft Celesta</option>
+                <option value="nylon">Warm Nylon Harp</option>
+                <option value="marimba">Velvet Wood Marimba</option>
+              </select>
+            </div>
+            <div class="sample-pill" id="nodeSampleRow" data-help="Sample Loader: Click Load or drag-and-drop any audio file directly onto a shape on the canvas! Check Pitch to track the musical scale.">
+              <button id="btnLoadSample" class="pill-btn" style="padding:3px 8px;font-size:10.5px">Load WAV</button>
+              <input id="sampleFileInput" type="file" accept="audio/*" style="display:none" />
+              <span id="sampleStatus" class="sample-name">No sample</span>
+              <label style="display:inline-flex;align-items:center;gap:3px;font-size:10px;color:#94a3b8;cursor:pointer;margin-left:auto">
+                <input id="chkPitchTrack" type="checkbox" checked />Pitch
+              </label>
+            </div>
+          </div>
+          <div id="knobsNode" class="knob-row"></div>
+          <div class="hud-group" id="nodeMidiGroup" style="flex-direction:column;align-items:center;gap:4px" data-help="MIDI Output Channel (1–16): Routes this shape's generated notes to a dedicated MIDI channel in your DAW.">
+            <span class="hud-lbl">MIDI Ch</span>
+            <input id="shapeMidiCh" type="number" min="1" max="16" value="1" style="width:48px" />
+          </div>
+        </div>
+
+        <!-- TAB 3: PER-ORB MIDI CHANNEL ROUTER -->
+        <div class="tab-panel" data-panel="midi">
+          <div class="midi-presets">
+            <span class="hud-lbl">Quick Split</span>
+            <div class="midi-preset-btns">
+              <button class="mode-pill" data-ch-preset="all1" data-help="All Orbs -> MIDI Channel 1.">All Ch 1</button>
+              <button class="mode-pill" data-ch-preset="bands" data-help="Split by register: Highs -> Ch 1, Mids -> Ch 2, Deep Bass -> Ch 3 (great for sending bass & highs to separate synths in Bitwig!).">Hi/Mid/Bass (1-3)</button>
+              <button class="mode-pill" data-ch-preset="alt" data-help="Alternating orbs between Ch 1 and Ch 2 for stereo/timbral call-and-response across two synths.">Alt (1-2)</button>
+              <button class="mode-pill" data-ch-preset="quad" data-help="Cycles orbs across MIDI Channels 1, 2, 3, and 4.">Quad (1-4)</button>
+              <button class="mode-pill" data-ch-preset="split" data-help="Assigns each orb its own unique MIDI channel (1 through 16).">1 Per Orb</button>
+            </div>
+          </div>
+          <div id="orbMidiGrid" class="orb-midi-grid"></div>
+        </div>
+
+        <!-- TAB 4: PIGMENTS-STYLE MODULATION EDITOR & LIVE MULTI-ROUTE MATRIX -->
+        <div class="tab-panel" data-panel="mod">
+          <div class="pigments-mod-layout">
+            <div id="modEditorPane" class="mod-editor-pane"></div>
+            <div class="mod-matrix-pane">
+              <div class="mod-matrix-hdr">
+                <span id="modMatrixTitle">ACTIVE ROUTES (0) — DRAG BAR FOR DEPTH</span>
+                <div style="display:flex;align-items:center;gap:6px">
+                  <select id="modQuickAddTgt" style="font-size:10px;padding:1px 5px;height:20px" title="Quick-add a route from the selected source"></select>
+                  <button id="btnModQuickAdd" class="pill-btn" style="padding:2px 7px;font-size:9.5px">+ Route</button>
+                  <button id="btnModClearAll" class="pill-btn danger" style="padding:2px 7px;font-size:9.5px">Clear All</button>
+                </div>
+              </div>
+              <div id="modMatrixRows" class="mod-matrix-rows"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 5: RINGS SYMPATHETIC RESONATOR (Mutable Instruments Rings MIT Authentic Map) -->
+        <div class="tab-panel" data-panel="rings">
+          <div class="rings-meta">
+            <div class="node-meta-row" data-help="Rings Resonator Model (Real Hardware Modes): Sympathetic Strings (plucked string + harmonic harp chords), Modal Resonator (acoustic marimba/singing bowls), Inharmonic String (crystalline glass waveguide), or Strings & Shimmer (octave halo).">
+              <span class="hud-lbl" style="width:36px">Mode</span>
+              <select id="ringsModeSelect" style="flex:1">
+                <option value="sympathetic" selected>Sympathetic Strings</option>
+                <option value="modal">Modal Resonator</option>
+                <option value="inharmonic">Inharmonic String</option>
+                <option value="shimmer">Strings &amp; Shimmer</option>
+              </select>
+            </div>
+            <div class="node-meta-row" data-help="Rings Hardware Polyphony (1 / 2 / 4), Pitch Tracking (Follow Notes vs Fixed Key Drone), and Octave Shift (-12 / 0 / +12).">
+              <button id="btnRingsPoly" class="pill-btn active" style="padding:3px 7px;font-size:10px" title="Cycle Hardware Polyphony: 1 / 2 / 4 voices">Poly: 4</button>
+              <button id="btnRingsKeyLock" class="pill-btn active" style="padding:3px 7px;font-size:10px" title="Toggle Follow Incoming Notes vs Fixed Key Drone">Follow</button>
+              <button class="mode-pill" data-rings-oct="-12">-12</button>
+              <button class="mode-pill active" data-rings-oct="0">0</button>
+              <button class="mode-pill" data-rings-oct="12">+12</button>
+            </div>
+          </div>
+          <div id="knobsRings" class="knob-row"></div>
+        </div>
+
+        <!-- TAB 6: CLOUDS GRANULARIZER (Mutable Instruments Clouds Map) -->
+        <div class="tab-panel" data-panel="clouds">
+          <div class="clouds-meta">
+            <button id="btnCloudsFreeze" class="pill-btn" style="width:100%" data-help="Clouds Freeze: Locks the 4-second live granular recording buffer in infinite shimmering stasis while new Polyrhythm notes play over top!">Freeze Buffer</button>
+            <div class="node-meta-row" data-help="Quick Granular Pitch: Instantly jump Clouds' grain pitch to -12 (deep sub cloud), 0 (unison), +7 (fifth), or +12 (celestial octave shimmer).">
+              <button class="mode-pill" data-clouds-pitch="-12">-12</button>
+              <button class="mode-pill active" data-clouds-pitch="0">0</button>
+              <button class="mode-pill" data-clouds-pitch="7">+7</button>
+              <button class="mode-pill" data-clouds-pitch="12">+12</button>
+            </div>
+          </div>
+          <div id="knobsClouds" class="knob-row"></div>
+        </div>
+
+        <!-- TAB 5: SPACE REVERB (CloudSeedCore Map) -->
+        <div class="tab-panel" data-panel="reverb">
+          <div id="knobsReverb" class="knob-row"></div>
+        </div>
+
+        <!-- TAB 4: STEREO DELAY (signalsmith-dsp Map) -->
+        <div class="tab-panel" data-panel="delay">
+          <div class="delay-meta">
+            <div class="node-meta-row" data-help="Delay Routing: Ping-Pong bounces echoes across Left and Right stereo channels; Stereo Dual runs independent L/R delay lines.">
+              <span class="hud-lbl" style="width:48px">Route</span>
+              <select id="delModeSelect" style="flex:1">
+                <option value="pingpong" selected>Ping-Pong</option>
+                <option value="stereo">Stereo Dual</option>
+              </select>
+            </div>
+            <div class="node-meta-row" data-help="BPM-Synced Delay Times (L / R): Musical note divisions locked to master BPM.">
+              <span class="hud-lbl" style="width:48px">Time L/R</span>
+              <select id="delDivL" style="flex:1">
+                <option value="0.25">1/16</option>
+                <option value="0.3333">1/8T</option>
+                <option value="0.5">1/8</option>
+                <option value="0.75" selected>1/8D</option>
+                <option value="0.6667">1/4T</option>
+                <option value="1.0">1/4</option>
+                <option value="1.5">1/4D</option>
+                <option value="2.0">1/2</option>
+              </select>
+              <select id="delDivR" style="flex:1">
+                <option value="0.25">1/16</option>
+                <option value="0.3333">1/8T</option>
+                <option value="0.5">1/8</option>
+                <option value="0.75">1/8D</option>
+                <option value="0.6667">1/4T</option>
+                <option value="1.0" selected>1/4</option>
+                <option value="1.5">1/4D</option>
+                <option value="2.0">1/2</option>
+              </select>
+            </div>
+          </div>
+          <div id="knobsDelay" class="knob-row"></div>
+        </div>
+      </div>
+
+      <!-- 1-Line Live Hover-Help Ticker -->
+      <div id="helpTicker" class="help-ticker">
+        <span id="helpText">Hover over any knob, mode, or tool for a quick explanation. Drag shapes directly on the stage!</span>
+        <span class="help-shortcut">Space: Play • H: Zen Mode • Dbl-Click Knob: Reset • Drop WAV on Stage</span>
+      </div>
+    </footer>
+
+    <!-- Drag-and-Drop WAV Overlay + Save Preset Modal + Toast -->
+    <div id="dropOverlay" class="drop-overlay">
+      <div class="drop-card">Drop audio sample onto the selected trigger shape</div>
+    </div>
+    <div id="presetModal" class="preset-modal">
+      <div class="preset-modal-card">
+        <div class="preset-modal-title">Save Polyrhythm Preset</div>
+        <input id="presetNameInput" class="preset-name-input" type="text" placeholder="Enter preset name..." maxlength="42" />
+        <div class="preset-modal-actions">
+          <button id="btnConfirmSavePreset" class="pill-btn primary">Save Preset</button>
+          <button id="btnExportPresetJson" class="pill-btn" title="Download preset as .json file">Export .json</button>
+          <button id="btnImportPresetJson" class="pill-btn" title="Import a .json preset file">Import .json</button>
+          <input id="presetImportInput" type="file" accept=".json,application/json" style="display:none" />
+          <div class="spacer"></div>
+          <button id="btnCancelSavePreset" class="pill-btn">Cancel</button>
+        </div>
+      </div>
+    </div>
+    <div id="toast" class="toast"></div>
+  </div>
+
+  <script src="audio.js?v=21"></script>
+  <script src="engine.js?v=21"></script>
+  <script src="modulators.js?v=21"></script>
+  <script src="knobs.js?v=21"></script>
+  <script src="presets.js?v=21"></script>
+  <script src="fractal.js?v=21"></script>
+  <script src="ui.js?v=21"></script>
+</body>
+</html>
