@@ -1025,6 +1025,7 @@
       const rawVel = Math.max(0.05, Math.min(1.0, evt.velocity));
       const tiltAudioGain = evt.tiltAudioGain !== undefined ? evt.tiltAudioGain : 1.0;
       const vel = Math.max(0.025, Math.min(1.45, Math.pow(rawVel, 1.38) * tiltAudioGain));
+      this._noteSustainMult = Math.max(0.25, Math.min(3.8, evt.sustainMult !== undefined ? evt.sustainMult : 1.0));
       const pitchDetuneCents = (Math.random() * 2 - 1) * randPitchCents;
       const driftTimbre = evt.driftTimbre || 0;
       const timbreJitter = Math.max(-1, Math.min(1, (Math.random() * 2 - 1) * randTimbreAmt + driftTimbre));
@@ -1083,7 +1084,8 @@
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.0001, t);
       gain.gain.linearRampToValueAtTime(vel * 0.85, t + 0.004);
-      const dur = Math.min(4.0, entry.buffer.duration / src.playbackRate.value);
+      const sm = this._noteSustainMult || 1.0;
+      const dur = Math.min(6.0, (entry.buffer.duration / src.playbackRate.value) * Math.min(1.0, sm));
       gain.gain.setValueAtTime(vel * 0.85, t + Math.max(0.02, dur - 0.04));
       gain.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.02);
 
@@ -1144,7 +1146,8 @@
 
       // Crisp-velvet attack + glowing decay with subtle bass weight so highs never overpower lows
       const attack = 0.012 + orbNorm * 0.030;
-      const decay = 1.45 + orbNorm * 1.05;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (1.45 + orbNorm * 1.05) * sm;
       const registerTilt = 0.84 + orbNorm * 0.30;
       const level = vel * (isDeepBass ? 0.44 : 0.28) * registerTilt;
       env.gain.setValueAtTime(0.0001, t);
@@ -1206,7 +1209,8 @@
       const tailCut = Math.max(130, Math.min(950, freq * 1.15 * (0.7 + tNorm * 0.6)));
 
       const filtAtk = Math.max(0.12, (0.34 - timbreJitter * 0.14) + norm * 0.14);
-      const decay = 3.1 + norm * 0.8;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (3.1 + norm * 0.8) * sm;
 
       for (const flt of [filter1, filter2]) {
         flt.frequency.setValueAtTime(startCut, t);
@@ -1255,7 +1259,8 @@
 
       const tNorm = (timbreJitter + 1) * 0.5;
       const tilt = 0.76 + norm * 0.40;
-      const decay = 1.9 + norm * 0.65;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (1.9 + norm * 0.65) * sm;
 
       envFund.gain.setValueAtTime(0.0001, t);
       envFund.gain.linearRampToValueAtTime(vel * 0.36 * tilt, t + 0.006);
@@ -1302,7 +1307,8 @@
       filter.Q.setValueAtTime(0.8 + tNorm * 0.7, t);
 
       const tilt = 0.78 + norm * 0.38;
-      const decay = 1.65 + norm * 0.65;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (1.65 + norm * 0.65) * sm;
       env.gain.setValueAtTime(0.0001, t);
       env.gain.linearRampToValueAtTime(vel * 0.38 * tilt, t + 0.007);
       env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
@@ -1335,7 +1341,8 @@
       filter.frequency.setValueAtTime(Math.max(220, Math.min(6800, freq * 3.6 * Math.pow(2.3, timbreJitter * 1.35))), t);
 
       const tilt = 0.80 + norm * 0.38;
-      const decay = 1.15 + norm * 0.55;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (1.15 + norm * 0.55) * sm;
       envFund.gain.setValueAtTime(0.0001, t);
       envFund.gain.linearRampToValueAtTime(vel * 0.42 * tilt, t + 0.005);
       envFund.gain.exponentialRampToValueAtTime(0.0001, t + decay);
@@ -1411,7 +1418,8 @@
       filter.frequency.setValueAtTime(Math.max(320, Math.min(8200, freq * 3.8 * Math.pow(2.3, timbreJitter * 1.35))), t);
 
       const tilt = 0.78 + orbNorm * 0.38;
-      const decay = 1.25 + orbNorm * 0.35;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (1.25 + orbNorm * 0.35) * sm;
       envBody.gain.setValueAtTime(0.0001, t);
       envBody.gain.linearRampToValueAtTime(vel * 0.40 * tilt, t + 0.005);
       envBody.gain.exponentialRampToValueAtTime(0.0001, t + decay);
@@ -1452,7 +1460,8 @@
       filter.Q.setValueAtTime(0.7, t);
 
       const tilt = 0.78 + orbNorm * 0.42;
-      const decay = 1.9 + orbNorm * 0.9;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (1.9 + orbNorm * 0.9) * sm;
       env.gain.setValueAtTime(0.0001, t);
       env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + 0.012);
       env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
@@ -1563,7 +1572,8 @@
       filter.frequency.setValueAtTime(Math.max(300, Math.min(8200, freq * 4.0 * Math.pow(2.3, timbreJitter * 1.35))), t);
 
       const tilt = 0.80 + orbNorm * 0.36;
-      const d1 = 1.8 + orbNorm * 0.5;
+      const sm = this._noteSustainMult || 1.0;
+      const d1 = (1.8 + orbNorm * 0.5) * sm;
       e1.gain.setValueAtTime(0.0001, t);
       e1.gain.linearRampToValueAtTime(vel * 0.38 * tilt, t + 0.006);
       e1.gain.exponentialRampToValueAtTime(0.0001, t + d1);
@@ -1605,7 +1615,8 @@
       filter.frequency.setValueAtTime(Math.max(360, Math.min(9800, freq * 4.5 * Math.pow(2.3, timbreJitter * 1.3))), t);
 
       const tilt = 0.74 + orbNorm * 0.40;
-      const decay = 2.1 + orbNorm * 0.5;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (2.1 + orbNorm * 0.5) * sm;
       env.gain.setValueAtTime(0.0001, t);
       env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + 0.010);
       env.gain.exponentialRampToValueAtTime(0.0001, t + decay);
@@ -1820,7 +1831,8 @@
       filter.frequency.setValueAtTime(Math.min(9200, Math.max(240, freq * 4.8 * Math.pow(2.3, timbreJitter * 1.35))), t);
 
       const tilt = 0.74 + norm * 0.46; // Rich warm bass, silky smooth highs!
-      const decay = 1.95 + norm * 0.65;
+      const sm = this._noteSustainMult || 1.0;
+      const decay = (1.95 + norm * 0.65) * sm;
       env.gain.setValueAtTime(0.0001, t);
       env.gain.linearRampToValueAtTime(vel * 0.34 * tilt, t + 0.011);
       env.gain.exponentialRampToValueAtTime(0.0001, t + decay);

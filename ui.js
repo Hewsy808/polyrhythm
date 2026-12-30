@@ -967,6 +967,7 @@
 
       if (triggeredAny) renderMidiLog();
       updateModLiveVisuals();
+      updateHarmonyLiveVisuals();
       if (dockArt) dockArt.render(rafDt);
 
       const bar = Math.floor(engine.beatPos / 4) + 1;
@@ -1027,6 +1028,7 @@
   const K = {};
   const knobsApp = document.getElementById('knobsApparatus');
   const knobsNode = document.getElementById('knobsNode');
+  const knobsHarmony = document.getElementById('knobsHarmony');
   const knobsRings = document.getElementById('knobsRings');
   const knobsClouds = document.getElementById('knobsClouds');
   const knobsRev = document.getElementById('knobsReverb');
@@ -1139,6 +1141,35 @@
     format: v => `${Math.round(v * 100)}%`,
     help: 'Timbre Randomize: Clearly varies tonal color per hit from dark velvety warmth to bright crystalline overtones/filter bloom across all 10 synth voices & samples.',
     onInput: v => { const s = engine.getSelectedShape(); if (s) s.randTimbre = v; }
+  });
+
+  // --- TAB 3: EVOLVING HARMONY, BREATH & ARTICULATION KNOBS ---
+  K.harmEvolve = new window.PolyKnob(knobsHarmony, {
+    label: 'Evolve', min: 0, max: 1, step: 0.02, value: engine.harmony ? engine.harmony.evolve : 0.35, accent: '#34d399', modTargetId: 'harmonyEvolve',
+    format: v => `${Math.round(v * 100)}%`,
+    help: 'Progression Evolve: Gently re-voices and substitutes chords across cycles (0% = steady 4-chord loop; 35% = subtle lush voicings; 65%+ = endless hours-long harmonic journeys with Circle-of-Fifths key drift!).',
+    onInput: v => { if (engine.harmony) engine.harmony.evolve = v; }
+  });
+  K.voiceLead = new window.PolyKnob(knobsHarmony, {
+    label: 'Voice Lead', min: 0, max: 1, step: 0.02, value: engine.harmony ? engine.harmony.voiceLead : 0.65, accent: '#38bdf8',
+    format: v => `${Math.round(v * 100)}%`,
+    help: 'Smooth Voice Leading: Locks bass to each new chord root while guiding mid & upper voices smoothly onto shared common tones (zero awkward pitch jumps between chords!).',
+    onInput: v => { if (engine.harmony) engine.harmony.voiceLead = v; }
+  });
+  K.breath = new window.PolyKnob(knobsHarmony, {
+    label: 'Breath', min: 0, max: 0.85, step: 0.02, value: engine.breath, accent: '#c084fc', modTargetId: 'breath',
+    format: v => v <= 0.01 ? 'Full' : `${Math.round(v * 100)}% Rest`,
+    help: 'Musical Breath (Sparsity): Adds poetic silent rests to dense crossings so phrases breathe naturally — keeps lower bass notes grounded while gently thinning busy high flurries!',
+    onInput: v => { engine.breath = v; }
+  });
+  K.sustain = new window.PolyKnob(knobsHarmony, {
+    label: 'Sustain', min: -1, max: 1, step: 0.05, value: engine.sustain, bipolar: true, accent: '#fbbf24', modTargetId: 'sustain',
+    format: v => {
+      const p = Math.round(v * 100);
+      return p === 0 ? 'Natural' : (p > 0 ? `+${p}% Pedal` : `${p}% Pluck`);
+    },
+    help: 'Register Sustain / Articulation: Push up (+Pedal) so lower bass & mid notes ring into lush lingering pedals while highs stay crisp; pull down (-Pluck) for delicate, nimble droplets!',
+    onInput: v => { engine.sustain = v; }
   });
 
   // --- TAB 5: RINGS SYMPATHETIC RESONATOR KNOBS (Mutable Instruments Rings MIT Map) ---
@@ -1421,7 +1452,10 @@
       harmonicDrift: engine.harmonicDrift,
       evolutionDrift: K.slowDrift.value,
       tonalTilt: K.tonalTilt.value,
+      breath: K.breath.value,
+      sustain: K.sustain.value,
       warmth: K.warmth.value,
+      harmony: engine.harmony ? engine.harmony.serialize() : null,
       orbChannels: engine.orbs.map(o => o.midiChannel || 1),
       orbNoteShifts: engine.orbs.map(o => o.noteShiftDeg || 0),
       shapes: engine.shapes.map(s => ({
@@ -1518,6 +1552,17 @@
     engine.harmonicDrift = p.harmonicDrift !== undefined ? p.harmonicDrift : 0.30;
     engine.evolutionDrift = p.evolutionDrift !== undefined ? p.evolutionDrift : 0.25;
     engine.tonalTilt = p.tonalTilt !== undefined ? p.tonalTilt : 0.0;
+    engine.breath = p.breath !== undefined ? p.breath : 0.0;
+    engine.sustain = p.sustain !== undefined ? p.sustain : 0.0;
+    if (engine.harmony) {
+      if (p.harmony) {
+        engine.harmony.deserialize(p.harmony);
+      } else {
+        engine.harmony.enabled = false;
+        engine.harmony.keyDriftOffset = 0;
+        engine.harmony.lastEventMsg = '';
+      }
+    }
 
     setApparatusMode(p.apparatus || 'pendulum');
 
@@ -1552,7 +1597,14 @@
     K.harmDrift.setValue(engine.harmonicDrift, false);
     K.slowDrift.setValue(engine.evolutionDrift, false);
     K.tonalTilt.setValue(engine.tonalTilt, false);
+    K.breath.setValue(engine.breath, false);
+    K.sustain.setValue(engine.sustain, false);
+    if (engine.harmony) {
+      K.harmEvolve.setValue(engine.harmony.evolve, false);
+      K.voiceLead.setValue(engine.harmony.voiceLead, false);
+    }
     if (p.warmth !== undefined) K.warmth.setValue(p.warmth, true);
+    syncHarmonyControls();
 
     if (p.pigmentsMod) {
       modEngine.deserialize(p.pigmentsMod);
@@ -1803,6 +1855,20 @@
       engine.harmonicDrift = parseFloat(randRange(0.0, 0.40).toFixed(2));
       engine.evolutionDrift = parseFloat(randRange(0.10, 0.55).toFixed(2));
       engine.tonalTilt = parseFloat(randRange(-0.35, 0.20).toFixed(2));
+      engine.breath = parseFloat((Math.random() < 0.72 ? randRange(0.08, 0.34) : 0.0).toFixed(2));
+      engine.sustain = parseFloat(randRange(-0.20, 0.55).toFixed(2));
+
+      if (engine.harmony) {
+        const useProg = Math.random() < 0.68;
+        engine.harmony.enabled = useProg;
+        if (useProg) {
+          const lanes = Object.keys(window.PolyHarmony.PROGRESSION_LANES);
+          engine.harmony.setLane(randPick(lanes));
+          engine.harmony.stepBars = randPick([4, 8, 8, 16]);
+          engine.harmony.evolve = parseFloat(randRange(0.24, 0.72).toFixed(2));
+          engine.harmony.voiceLead = parseFloat(randRange(0.55, 0.85).toFixed(2));
+        }
+      }
 
       setApparatusMode(mode);
       if (engine.shapes[0]) engine.shapes[0].synthType = prevVoice;
@@ -1828,6 +1894,13 @@
       K.harmDrift.setValue(engine.harmonicDrift, false);
       K.slowDrift.setValue(engine.evolutionDrift, false);
       K.tonalTilt.setValue(engine.tonalTilt, false);
+      K.breath.setValue(engine.breath, false);
+      K.sustain.setValue(engine.sustain, false);
+      if (engine.harmony) {
+        K.harmEvolve.setValue(engine.harmony.evolve, false);
+        K.voiceLead.setValue(engine.harmony.voiceLead, false);
+      }
+      syncHarmonyControls();
     }
 
     if (scope === 'full' || scope === 'sound') {
@@ -1892,7 +1965,8 @@
         'ringsBrightness', 'ringsStructure', 'ringsSend', 'ringsFeedback',
         'cloudsPosition', 'cloudsTexture', 'cloudsSize', 'cloudsSend',
         'reverbDamp', 'reverbSend', 'delayTone', 'delayFeedback',
-        'motionWarp', 'evolutionDrift', 'tonalTilt', 'warmth', 'randTimbre'
+        'motionWarp', 'evolutionDrift', 'tonalTilt', 'warmth', 'randTimbre',
+        'breath', 'sustain', 'harmonyEvolve'
       ];
       const used = new Set();
       const pickUniqueTgt = () => {
@@ -2036,9 +2110,161 @@
   rootSelect.addEventListener('change', () => {
     engine.rootMidi = parseInt(rootSelect.value, 10);
     engine.rebuildOrbVoicing();
-    audio.setMusicalKey(engine.rootMidi, engine.scaleName);
+    if (engine.harmony && engine.harmony.enabled) {
+      const c = engine.harmony.getActiveChord(engine.rootMidi, engine.scaleName);
+      audio.setMusicalKey(c.chordRootMidi, c.scaleName);
+    } else {
+      audio.setMusicalKey(engine.rootMidi, engine.scaleName);
+    }
     renderOrbMidiGrid();
+    renderHarmonyLane();
   });
+
+  // =========================================================================
+  // Evolving Harmonic Progression Lane Controls & Live Sync (Tab 3: HARMONY)
+  // =========================================================================
+  const btnHarmonyToggle = document.getElementById('btnHarmonyToggle');
+  const harmonyStepBars = document.getElementById('harmonyStepBars');
+  const harmonyLaneSelect = document.getElementById('harmonyLaneSelect');
+  const btnHarmonyNext = document.getElementById('btnHarmonyNext');
+  const harmonyChordCards = document.getElementById('harmonyChordCards');
+  const harmonyEventBadge = document.getElementById('harmonyEventBadge');
+  const harmonyTabTag = document.getElementById('harmonyTabTag');
+  let lastHarmonyToken = -1;
+  let harmonyProgBarEls = [];
+
+  function syncAudioKeyToHarmony() {
+    if (!engine.harmony) return;
+    if (engine.harmony.enabled) {
+      const c = engine.harmony.getActiveChord(engine.rootMidi, engine.scaleName);
+      audio.setMusicalKey(c.chordRootMidi, c.scaleName);
+    } else {
+      audio.setMusicalKey(engine.rootMidi, engine.scaleName);
+    }
+  }
+
+  function renderHarmonyLane() {
+    if (!engine.harmony || !harmonyChordCards) return;
+    const h = engine.harmony;
+    const active = h.getActiveChord(engine.rootMidi, engine.scaleName);
+
+    if (harmonyTabTag) {
+      harmonyTabTag.textContent = h.enabled ? active.label.toUpperCase() : 'FIXED';
+      harmonyTabTag.style.color = h.enabled ? '#6ee7b7' : '';
+    }
+    if (harmonyEventBadge) {
+      harmonyEventBadge.textContent = h.enabled && h.lastEventMsg ? `✦ ${h.lastEventMsg}` : '';
+    }
+
+    harmonyChordCards.innerHTML = '';
+    harmonyProgBarEls = [];
+
+    for (let i = 0; i < h.steps.length; i++) {
+      const info = h.getStepChordInfo(i, engine.rootMidi);
+      const isAct = h.enabled && i === h.currentStepIdx;
+      const card = document.createElement('div');
+      card.className = `chord-card ${isAct ? 'active' : ''} ${h.enabled ? '' : 'disabled-lane'} ${info.evolved ? 'evolved' : ''}`;
+      card.innerHTML = `
+        <span class="chord-card-step">CHORD ${i + 1}</span>
+        <span class="chord-card-name">${info.label}</span>
+        <span class="chord-card-scale">${info.scaleName.replace(/\s*\(.*?\)/, '')}</span>
+        <div class="chord-card-prog" style="width:${isAct ? Math.round(h.stepProgress * 100) : 0}%"></div>
+      `;
+      const progBar = card.querySelector('.chord-card-prog');
+      harmonyProgBarEls.push(progBar);
+
+      card.addEventListener('click', () => {
+        if (!h.enabled) {
+          h.enabled = true;
+          syncHarmonyControls();
+        }
+        h.jumpToStep(i);
+        syncAudioKeyToHarmony();
+        renderHarmonyLane();
+        showToast(`Chord ${i + 1}: ${info.label}`);
+      });
+
+      card.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        h.cycleStepVoicing(i);
+        const updated = h.getStepChordInfo(i, engine.rootMidi);
+        syncAudioKeyToHarmony();
+        renderHarmonyLane();
+        showToast(`Re-voiced Chord ${i + 1} → ${updated.label}`);
+      });
+
+      harmonyChordCards.appendChild(card);
+    }
+    lastHarmonyToken = h.lastChangeToken;
+  }
+
+  function syncHarmonyControls() {
+    if (!engine.harmony) return;
+    const h = engine.harmony;
+    if (btnHarmonyToggle) {
+      btnHarmonyToggle.classList.toggle('active', h.enabled);
+      btnHarmonyToggle.textContent = h.enabled ? 'Prog: ON' : 'Prog: OFF';
+    }
+    if (harmonyStepBars) harmonyStepBars.value = String(h.stepBars);
+    if (harmonyLaneSelect) harmonyLaneSelect.value = h.laneId;
+    syncAudioKeyToHarmony();
+    renderHarmonyLane();
+  }
+
+  function updateHarmonyLiveVisuals() {
+    if (!engine.harmony || !engine.harmony.enabled) return;
+    const h = engine.harmony;
+    if (h.lastChangeToken !== lastHarmonyToken) {
+      syncAudioKeyToHarmony();
+      renderHarmonyLane();
+      return;
+    }
+    const bar = harmonyProgBarEls[h.currentStepIdx];
+    if (bar) {
+      bar.style.width = `${Math.round(h.stepProgress * 100)}%`;
+    }
+  }
+
+  if (btnHarmonyToggle) {
+    btnHarmonyToggle.addEventListener('click', () => {
+      if (!engine.harmony) return;
+      engine.harmony.enabled = !engine.harmony.enabled;
+      if (engine.harmony.enabled) {
+        engine.harmony.resetCycle(engine.beatPos);
+      }
+      syncHarmonyControls();
+      showToast(engine.harmony.enabled
+        ? `Harmonic Progression ON (${window.PolyHarmony.PROGRESSION_LANES[engine.harmony.laneId].name})`
+        : 'Harmonic Progression OFF (Fixed Key & Scale)');
+    });
+  }
+  if (harmonyLaneSelect) {
+    harmonyLaneSelect.addEventListener('change', () => {
+      if (!engine.harmony) return;
+      engine.harmony.setLane(harmonyLaneSelect.value);
+      engine.harmony.enabled = true;
+      engine.harmony.resetCycle(engine.beatPos);
+      syncHarmonyControls();
+      showToast(`Progression: ${window.PolyHarmony.PROGRESSION_LANES[engine.harmony.laneId].name}`);
+    });
+  }
+  if (harmonyStepBars) {
+    harmonyStepBars.addEventListener('change', () => {
+      if (!engine.harmony) return;
+      engine.harmony.stepBars = parseInt(harmonyStepBars.value, 10) || 8;
+      engine.harmony.resetCycle(engine.beatPos);
+      renderHarmonyLane();
+    });
+  }
+  if (btnHarmonyNext) {
+    btnHarmonyNext.addEventListener('click', () => {
+      if (!engine.harmony) return;
+      if (!engine.harmony.enabled) engine.harmony.enabled = true;
+      const next = (engine.harmony.currentStepIdx + 1) % engine.harmony.steps.length;
+      engine.harmony.jumpToStep(next);
+      syncHarmonyControls();
+    });
+  }
 
   // =========================================================================
   // Per-Orb MIDI Channel & Note Shift Routing Grid (Tab 3: MIDI / ORBS)
@@ -2156,6 +2382,9 @@
     evolutionDrift:  { knob: () => K.slowDrift,     min: 0,    max: 1,     apply: v => { engine.evolutionDrift = v; } },
     tonalTilt:       { knob: () => K.tonalTilt,     min: -1,   max: 1,     apply: v => { engine.tonalTilt = v; } },
     warmth:          { knob: () => K.warmth,        min: 0,    max: 1,     apply: v => audio.setWarmth(v) },
+    harmonyEvolve:   { knob: () => K.harmEvolve,    min: 0,    max: 1,     apply: v => { if (engine.harmony) engine.harmony.evolve = v; } },
+    breath:          { knob: () => K.breath,        min: 0,    max: 0.85,  apply: v => { engine.breath = v; } },
+    sustain:         { knob: () => K.sustain,       min: -1,   max: 1,     apply: v => { engine.sustain = v; } },
     randVol:         { knob: () => K.randVol,       min: 0,    max: 1.0,   apply: v => { const s = engine.getSelectedShape(); if (s && !s.isField) s.randVol = v; } },
     randPitch:       { knob: () => K.randPitch,     min: 0,    max: 100,   apply: v => { const s = engine.getSelectedShape(); if (s && !s.isField) s.randPitch = Math.round(v); } },
     randTimbre:      { knob: () => K.randTimbre,    min: 0,    max: 1.0,   apply: v => { const s = engine.getSelectedShape(); if (s && !s.isField) s.randTimbre = v; } },
@@ -2924,5 +3153,6 @@
 
   refreshAllModUI();
   syncNodeInspector();
+  syncHarmonyControls();
   renderOrbMidiGrid();
 })();

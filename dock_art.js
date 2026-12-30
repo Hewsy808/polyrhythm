@@ -170,6 +170,7 @@
         case 'reverb':    this._drawReverbEtching(ctx); break;
         case 'delay':     this._drawDelayEtching(ctx); break;
         case 'node':      this._drawNodeEtching(ctx); break;
+        case 'harmony':   this._drawHarmonyEtching(ctx); break;
         case 'midi':      this._drawMidiEtching(ctx); break;
         case 'mod':       this._drawModEtching(ctx); break;
         case 'apparatus':
@@ -715,6 +716,88 @@
           }
         }
       }
+    }
+
+    // 9. HARMONY: Antique Circle-of-Fifths Astrolabe & Morphing Sacred-Geometry Chord Polygons
+    _drawHarmonyEtching(ctx) {
+      const t = this.time;
+      const w = this.w, h = this.h;
+      const cy = h * 0.52;
+
+      // Subtle horizontal harmonic staff horizon & drift wave across the dock
+      ctx.strokeStyle = 'rgba(218, 230, 246, 0.08)';
+      ctx.lineWidth = 0.85;
+      for (let s = 0; s < 3; s++) {
+        ctx.beginPath();
+        const amp = 10 + s * 6;
+        const freq = 0.008 + s * 0.003;
+        for (let x = 0; x <= w; x += 14) {
+          const y = cy + Math.sin(x * freq + t * (0.28 + s * 0.12) + s * 1.9) * amp;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // Three slowly rotating engraved Circle-of-Fifths astrolabes across the dock!
+      const astrolabes = [
+        { cx: w * 0.18, r: Math.min(h * 0.44, 62), spd:  0.09, ph: 0.0 },
+        { cx: w * 0.50, r: Math.min(h * 0.50, 74), spd: -0.07, ph: 1.6 },
+        { cx: w * 0.82, r: Math.min(h * 0.42, 58), spd:  0.11, ph: 3.1 }
+      ];
+      // Rotating lush chord shapes (maj9 / min9 / sus2 polygons on 12-tone circle!)
+      const shapes = [
+        [0, 2, 4, 7, 11],
+        [0, 2, 3, 7, 10],
+        [0, 2, 5, 7, 9],
+        [0, 4, 7, 11]
+      ];
+
+      astrolabes.forEach((a, idx) => {
+        const pulse = 0.82 + 0.18 * Math.sin(t * 0.45 + a.ph);
+        const r = a.r * pulse;
+        const rot = t * a.spd + a.ph;
+
+        // Concentric engraved astrolabe rings
+        ctx.strokeStyle = 'rgba(226, 236, 250, 0.14)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.arc(a.cx, cy, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(220, 232, 248, 0.08)';
+        ctx.setLineDash([3, 5]);
+        ctx.beginPath();
+        ctx.arc(a.cx, cy, r * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 12 Circle-of-Fifths degree ticks & tiny orbital beads
+        const pts = [];
+        for (let k = 0; k < 12; k++) {
+          const ang = rot + (k / 12) * Math.PI * 2;
+          const px = a.cx + Math.cos(ang) * r;
+          const py = cy + Math.sin(ang) * r;
+          pts.push({ x: px, y: py });
+          ctx.fillStyle = 'rgba(232, 240, 252, 0.22)';
+          ctx.beginPath();
+          ctx.arc(px, py, k % 3 === 0 ? 2.1 : 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Sacred-geometry chord polygon connecting lush intervals inside the astrolabe
+        const chord = shapes[(idx + Math.floor(t * 0.18)) % shapes.length];
+        ctx.strokeStyle = 'rgba(234, 244, 255, 0.20)';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        chord.forEach((deg, ci) => {
+          const p = pts[(deg * 7) % 12]; // Circle-of-Fifths vertex mapping!
+          if (ci === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        ctx.stroke();
+      });
     }
   }
 

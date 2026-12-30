@@ -40,6 +40,10 @@
     { id: 'evolutionDrift',  label: 'Slow Drift',      group: 'Apparatus' },
     { id: 'tonalTilt',       label: 'Tonal Tilt',      group: 'Apparatus' },
     { id: 'warmth',          label: 'Warmth',          group: 'Master' },
+    // Harmony & Breath
+    { id: 'harmonyEvolve',   label: 'Prog Evolve',     group: 'Harmony' },
+    { id: 'breath',          label: 'Breath',          group: 'Harmony' },
+    { id: 'sustain',         label: 'Sustain',         group: 'Harmony' },
     // Node / Humanize
     { id: 'randVol',         label: 'Vel Rand',        group: 'Node' },
     { id: 'randPitch',       label: 'Pitch Rand',      group: 'Node' },

@@ -119,6 +119,9 @@
       this.pitchMode = 'bar'; // Default ON: 'bar' (True Scale bar keyboard) | 'orb' (each orb owns its note)
       this.useLogScale = true; // Toggleable faint logarithmic scale ticks & weighting!
       this.tonalTilt = 0.0; // Bipolar register tilt: -1 (Bass Weight / tame highs) .. 0 (Balanced) .. +1 (Top Note Prominence)
+      this.breath = 0.0;    // Musical Sparsity / Rest Probability (0..0.85, bass stays grounded while highs breathe!)
+      this.sustain = 0.0;   // Register-Aware Articulation (-1 = Crisp Pluck, 0 = Natural, +1 = Lush Bass/Mid Pedal)
+      this.harmony = global.PolyHarmony ? new global.PolyHarmony.PolyHarmonyEngine() : null;
 
       // Apparatus State — Default to Space Pendulum Wave!
       this.apparatus = 'pendulum';
@@ -810,6 +813,9 @@
       const beatsPerSec = this.bpm / 60;
       const startBeatPos = this.beatPos;
       const totalDeltaBeats = dtSec * beatsPerSec;
+      if (this.harmony && this.harmony.enabled) {
+        this.harmony.update(this.beatPos, this.rootMidi);
+      }
       const subSteps = Math.max(2, Math.ceil(totalDeltaBeats / 0.008));
       const stepBeats = totalDeltaBeats / subSteps;
       const stepDt = dtSec / subSteps;
@@ -998,14 +1004,47 @@
               // Apply per-orb automatable Note Shift + occasional Harmonic Drift
               scaleDegree = Math.max(0, scaleDegree + (orb.noteShiftDeg || 0) + orb.harmonicOffsetDeg);
 
-              const midiNote = global.PolyAudio.scaleDegreeToMidi(
+              let midiNote = global.PolyAudio.scaleDegreeToMidi(
                 this.rootMidi + shape.pitchOffset,
                 this.scaleName,
                 scaleDegree
               );
 
-              // Apparatus Tonal Tilt (-1 = Bass Weight / tame busy highs, 0 = Balanced, +1 = High/Top Prominence)
+              // Evolving Harmonic Progression + Smooth Common-Tone Voice Leading!
+              if (this.harmony && this.harmony.enabled) {
+                const activeChord = this.harmony.getActiveChord(this.rootMidi, this.scaleName);
+                const shiftedMidi = global.PolyAudio.scaleDegreeToMidi(
+                  activeChord.chordRootMidi + shape.pitchOffset,
+                  activeChord.scaleName,
+                  scaleDegree
+                );
+                const spatialNorm = Math.max(0, Math.min(1, (midiNote - (this.rootMidi + shape.pitchOffset)) / (this.octaveSpan * 12)));
+                if (this.harmony.voiceLead < 0.08) {
+                  midiNote = shiftedMidi;
+                } else {
+                  const desiredMidi = Math.round(
+                    midiNote * this.harmony.voiceLead + shiftedMidi * (1 - this.harmony.voiceLead)
+                  );
+                  midiNote = this.harmony.quantizeMidiToActiveChord(
+                    desiredMidi, spatialNorm, this.rootMidi, shape.pitchOffset
+                  );
+                }
+              }
+
+              // Register height normalized 0.0 (deep bass) .. 1.0 (highest top notes)
               const pitchNorm = Math.max(0, Math.min(1, (midiNote - this.rootMidi) / (this.octaveSpan * 12)));
+
+              // Musical Breath (Sparsity / Rest Probability):
+              // Bass stays grounding (35% of breath), dense upper crossings breathe gracefully (100% of breath)!
+              if (this.breath > 0.005) {
+                const skipProb = this.breath * (0.35 + 0.65 * pitchNorm);
+                if (Math.random() < skipProb) {
+                  orb.flash = Math.max(orb.flash, 0.24);
+                  continue;
+                }
+              }
+
+              // Apparatus Tonal Tilt (-1 = Bass Weight / tame busy highs, 0 = Balanced, +1 = High/Top Prominence)
               const tiltPos = pitchNorm * 2 - 1; // -1 at bass root .. +1 at highest top note
               const velTilt = Math.abs(this.tonalTilt) > 0.005
                 ? Math.pow(10, (this.tonalTilt * tiltPos * 6.0) / 20)
@@ -1014,6 +1053,17 @@
               const tiltAudioGain = Math.abs(this.tonalTilt) > 0.005
                 ? Math.pow(10, (this.tonalTilt * tiltPos * 3.5) / 20)
                 : 1.0;
+
+              // Register-Aware Sustain / Articulation:
+              //   sustain > 0 (+Pedal): bass & mid notes ring into lush warm pedals while highs stay silky!
+              //   sustain < 0 (-Pluck): tightens notes into nimble, crystalline droplets!
+              let sustainMult = 1.0;
+              if (this.sustain > 0.005) {
+                const bassBias = 1.0 + (1.0 - pitchNorm) * 0.65;
+                sustainMult = 1.0 + this.sustain * 1.45 * bassBias;
+              } else if (this.sustain < -0.005) {
+                sustainMult = Math.max(0.26, 1.0 + this.sustain * 0.72);
+              }
 
               shape.flash = 1.0;
               shape.beamEnergy = Math.min(2.6, (shape.beamEnergy || 0) + 0.36);
@@ -1094,6 +1144,7 @@
                 noteName: global.PolyAudio.midiToName(midiNote),
                 velocity: tiltedVel,
                 tiltAudioGain,
+                sustainMult,
                 driftTimbre,
                 pan: Math.max(-0.85, Math.min(0.85, p1.x * 0.95)),
                 midiChannel: outChannel
@@ -1220,6 +1271,7 @@
 
     resetPhase() {
       this.beatPos = 0;
+      if (this.harmony) this.harmony.resetCycle(0);
       for (const orb of this.orbs) {
         orb.trail = [];
         orb.energy = 0.35;

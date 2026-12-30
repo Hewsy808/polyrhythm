@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Polyrhythm — Kinetic Generative Instrument</title>
-  <link rel="stylesheet" href="styles.css?v=27" />
+  <link rel="stylesheet" href="styles.css?v=28" />
 </head>
 <body>
   <!-- Shared 3D Matte-Anodized Knob Gradients & Grounded Drop Shadow -->
@@ -160,6 +160,7 @@
       <div class="dock-tabs">
         <button class="tab-btn active" data-tab="apparatus">Apparatus <span class="tab-sub">KINETICS</span></button>
         <button class="tab-btn" data-tab="node">Sound / Node <span id="nodeTabTag" class="tab-sub">CENTER AXIS</span></button>
+        <button class="tab-btn" data-tab="harmony">Harmony <span id="harmonyTabTag" class="tab-sub">FIXED</span></button>
         <button class="tab-btn" data-tab="midi">MIDI / Orbs <span class="tab-sub">CHANNELS</span></button>
         <button class="tab-btn" data-tab="mod">Mod <span id="modTabCount" class="tab-sub">MATRIX</span></button>
         <button class="tab-btn" data-tab="rings">Rings <span class="tab-sub">RESONATOR</span></button>
@@ -244,7 +245,43 @@
           </div>
         </div>
 
-        <!-- TAB 3: PER-ORB MIDI CHANNEL ROUTER -->
+        <!-- TAB 3: EVOLVING HARMONIC PROGRESSION, BREATH & ARTICULATION -->
+        <div class="tab-panel" data-panel="harmony">
+          <div class="harmony-meta">
+            <div class="node-meta-row">
+              <button id="btnHarmonyToggle" class="pill-btn" style="padding:4px 9px;font-size:10.5px" data-help="Evolving Progression Engine: Turns on the BPM-locked harmonic chord progression lane so your piece evolves smoothly for hours while staying lush and consonant!">Prog: OFF</button>
+              <select id="harmonyStepBars" style="width:74px" data-help="Chord Duration: How many bars each chord breathes before smoothly moving to the next slot (2 to 32 bars).">
+                <option value="2">2 Bars</option>
+                <option value="4">4 Bars</option>
+                <option value="8" selected>8 Bars</option>
+                <option value="16">16 Bars</option>
+                <option value="32">32 Bars</option>
+              </select>
+              <button id="btnHarmonyNext" class="pill-btn" style="padding:4px 8px;font-size:10.5px" title="Step to next chord now">Next ▸</button>
+            </div>
+            <div class="node-meta-row" data-help="Progression Lane Style: Pick from 7 strictly harmonious ambient chord journeys, including Endless Ambient (a self-writing consonant Markov lane)!">
+              <select id="harmonyLaneSelect" style="width:100%">
+                <option value="dream" selected>Dream Drift (I–vi–IV–V)</option>
+                <option value="velvet">Velvet Minor (i–VI–III–VII)</option>
+                <option value="dorian">Floating Dorian (i–IV–v–bVII)</option>
+                <option value="fifths">Fifths Journey (Cycle Drift)</option>
+                <option value="lydian">Lydian Horizon (I–II–vi–IV)</option>
+                <option value="modal">Modal Cloud (i–bIII–IV–sus)</option>
+                <option value="markov">Endless Ambient (Self-Writing)</option>
+              </select>
+            </div>
+          </div>
+          <div class="harmony-lane-wrap" data-help="Interactive Chord Progression Lane: Left-click any chord card to jump there immediately; Right-click any card to cycle its lush voicing! Glowing emerald border marks freshly evolved chords.">
+            <div class="harmony-lane-hdr">
+              <span>PROGRESSION LANE · CLICK JUMP · R-CLICK RE-VOICE</span>
+              <span id="harmonyEventBadge" class="harmony-event-badge"></span>
+            </div>
+            <div id="harmonyChordCards" class="harmony-chord-cards"></div>
+          </div>
+          <div id="knobsHarmony" class="knob-row"></div>
+        </div>
+
+        <!-- TAB 4: PER-ORB MIDI CHANNEL ROUTER -->
         <div class="tab-panel" data-panel="midi">
           <div class="midi-presets">
             <span class="hud-lbl">Quick Split</span>
@@ -386,13 +423,14 @@
     <div id="toast" class="toast"></div>
   </div>
 
-  <script src="audio.js?v=27"></script>
-  <script src="engine.js?v=27"></script>
-  <script src="modulators.js?v=27"></script>
-  <script src="knobs.js?v=27"></script>
-  <script src="presets.js?v=27"></script>
-  <script src="fractal.js?v=27"></script>
-  <script src="dock_art.js?v=27"></script>
-  <script src="ui.js?v=27"></script>
+  <script src="audio.js?v=28"></script>
+  <script src="harmony.js?v=28"></script>
+  <script src="engine.js?v=28"></script>
+  <script src="modulators.js?v=28"></script>
+  <script src="knobs.js?v=28"></script>
+  <script src="presets.js?v=28"></script>
+  <script src="fractal.js?v=28"></script>
+  <script src="dock_art.js?v=28"></script>
+  <script src="ui.js?v=28"></script>
 </body>
 </html>
