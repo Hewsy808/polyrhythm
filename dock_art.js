@@ -1,5 +1,5 @@
 // Polyrhythm — Subtle Animated Greyscale Fine-Line Etching Backdrops for Bottom HUD Dock
-// Renders delicate, lively, slightly quirky antique-engraving / woodcut-style monochrome animations
+// Renders delicate, lively, mathematically inspired antique-engraving monochrome animations
 // transparently behind the frosted-glass dock panels, crossfading smoothly per active tab!
 
 (function (global) {
@@ -15,42 +15,65 @@
       this.time = 0;
       this.w = 900;
       this.h = 160;
+      this.delayStyle = 'trails'; // 'trails' (Style A: Ghost Echo Orbs) | 'corridor' (Style B: Bouncing Wave Corridor)
 
-      // 1. RINGS: Rotating etched rings that drift freely in X/Y, breathe in size, and fade in & out!
+      // 1. RINGS: 10 rotating etched double-rings drifting smoothly & fading in/out
       this.rings = [
-        { bx: 0.13, by: 0.50, rx: 62, ry: 22, rotSpd:  0.34, driftX: 46, driftY: 22, driftSpd: 0.42, fadeSpd: 0.36, ph: 0.0, ticks: 24 },
-        { bx: 0.29, by: 0.46, rx: 44, ry: 30, rotSpd: -0.48, driftX: 54, driftY: 26, driftSpd: 0.35, fadeSpd: 0.44, ph: 1.4, ticks: 18 },
-        { bx: 0.48, by: 0.52, rx: 84, ry: 28, rotSpd:  0.22, driftX: 60, driftY: 20, driftSpd: 0.28, fadeSpd: 0.30, ph: 2.6, ticks: 32 },
-        { bx: 0.56, by: 0.44, rx: 48, ry: 18, rotSpd: -0.58, driftX: 52, driftY: 28, driftSpd: 0.46, fadeSpd: 0.40, ph: 3.9, ticks: 20 },
-        { bx: 0.74, by: 0.54, rx: 60, ry: 25, rotSpd:  0.38, driftX: 50, driftY: 24, driftSpd: 0.33, fadeSpd: 0.35, ph: 5.0, ticks: 24 },
-        { bx: 0.88, by: 0.46, rx: 40, ry: 20, rotSpd: -0.52, driftX: 44, driftY: 26, driftSpd: 0.41, fadeSpd: 0.47, ph: 6.1, ticks: 16 },
-        { bx: 0.38, by: 0.60, rx: 32, ry: 14, rotSpd:  0.66, driftX: 64, driftY: 22, driftSpd: 0.50, fadeSpd: 0.52, ph: 2.1, ticks: 14 }
+        { bx: 0.09, by: 0.48, rx: 58, ry: 21, rotSpd:  0.34, driftX: 42, driftY: 22, driftSpd: 0.42, fadeSpd: 0.36, ph: 0.0, ticks: 24 },
+        { bx: 0.21, by: 0.56, rx: 38, ry: 24, rotSpd: -0.52, driftX: 48, driftY: 24, driftSpd: 0.38, fadeSpd: 0.48, ph: 0.8, ticks: 16 },
+        { bx: 0.31, by: 0.44, rx: 52, ry: 30, rotSpd: -0.44, driftX: 54, driftY: 24, driftSpd: 0.35, fadeSpd: 0.42, ph: 1.6, ticks: 20 },
+        { bx: 0.45, by: 0.52, rx: 84, ry: 28, rotSpd:  0.22, driftX: 60, driftY: 20, driftSpd: 0.28, fadeSpd: 0.30, ph: 2.5, ticks: 32 },
+        { bx: 0.54, by: 0.42, rx: 48, ry: 18, rotSpd: -0.58, driftX: 52, driftY: 28, driftSpd: 0.46, fadeSpd: 0.40, ph: 3.4, ticks: 20 },
+        { bx: 0.64, by: 0.60, rx: 36, ry: 16, rotSpd:  0.62, driftX: 56, driftY: 22, driftSpd: 0.48, fadeSpd: 0.50, ph: 4.2, ticks: 16 },
+        { bx: 0.74, by: 0.50, rx: 64, ry: 25, rotSpd:  0.36, driftX: 50, driftY: 24, driftSpd: 0.33, fadeSpd: 0.35, ph: 5.0, ticks: 24 },
+        { bx: 0.84, by: 0.44, rx: 42, ry: 20, rotSpd: -0.50, driftX: 44, driftY: 26, driftSpd: 0.41, fadeSpd: 0.45, ph: 5.8, ticks: 18 },
+        { bx: 0.93, by: 0.56, rx: 46, ry: 19, rotSpd:  0.40, driftX: 38, driftY: 22, driftSpd: 0.37, fadeSpd: 0.39, ph: 6.5, ticks: 18 },
+        { bx: 0.38, by: 0.62, rx: 32, ry: 14, rotSpd:  0.66, driftX: 64, driftY: 22, driftSpd: 0.50, fadeSpd: 0.52, ph: 2.1, ticks: 14 }
       ];
 
-      // 2. CLOUDS: Quirky swirling woodblock / celestial cloud clusters (stippled puffs + curling wisps!)
+      // 2. CLOUDS: 16 dreamy woodblock cumulus formations blooming smoothly in & out across the whole dock!
+      const puffTemplates = [
+        [[-26, 4, 18], [-8, -8, 24], [14, -4, 21], [30, 6, 15], [4, 10, 17]],
+        [[-16, 4, 13], [0, -6, 18], [16, 4, 14]],
+        [[-32, 6, 19], [-12, -10, 26], [10, -8, 25], [32, 4, 18], [0, 10, 20]],
+        [[-20, 4, 15], [-2, -7, 20], [18, 3, 16]],
+        [[-24, 5, 17], [-4, -8, 22], [16, -2, 19], [28, 7, 13]],
+        [[-13, 3, 11], [2, -5, 15], [14, 4, 11]]
+      ];
       this.clouds = [
-        { x: 0.06, y: 0.42, scale: 1.25, speed: 0.014, ph: 0.2, fadeSpd: 0.28, puffs: [[-26, 4, 18], [-8, -8, 24], [14, -4, 21], [30, 6, 15], [4, 10, 17]] },
-        { x: 0.24, y: 0.68, scale: 0.68, speed: 0.022, ph: 1.7, fadeSpd: 0.36, puffs: [[-16, 4, 13], [0, -6, 18], [16, 4, 14]] },
-        { x: 0.44, y: 0.35, scale: 1.38, speed: 0.011, ph: 3.1, fadeSpd: 0.24, puffs: [[-32, 6, 19], [-12, -10, 26], [10, -8, 25], [32, 4, 18], [0, 10, 20]] },
-        { x: 0.64, y: 0.64, scale: 0.82, speed: 0.018, ph: 4.5, fadeSpd: 0.32, puffs: [[-20, 4, 15], [-2, -7, 20], [18, 3, 16]] },
-        { x: 0.82, y: 0.38, scale: 1.12, speed: 0.013, ph: 5.4, fadeSpd: 0.27, puffs: [[-24, 5, 17], [-4, -8, 22], [16, -2, 19], [28, 7, 13]] },
-        { x: 0.94, y: 0.72, scale: 0.58, speed: 0.025, ph: 1.0, fadeSpd: 0.41, puffs: [[-14, 3, 12], [2, -5, 16], [14, 4, 11]] },
-        { x: 0.35, y: 0.74, scale: 0.54, speed: 0.020, ph: 2.6, fadeSpd: 0.38, puffs: [[-12, 3, 11], [2, -4, 15], [13, 3, 11]] }
+        { x: 0.04, y: 0.36, scale: 1.25, speed: 0.013, ph: 0.2, fadeSpd: 0.28, puffs: puffTemplates[0] },
+        { x: 0.12, y: 0.72, scale: 0.72, speed: 0.021, ph: 1.1, fadeSpd: 0.38, puffs: puffTemplates[1] },
+        { x: 0.20, y: 0.28, scale: 0.88, speed: 0.016, ph: 2.4, fadeSpd: 0.32, puffs: puffTemplates[3] },
+        { x: 0.27, y: 0.62, scale: 1.10, speed: 0.012, ph: 3.7, fadeSpd: 0.26, puffs: puffTemplates[4] },
+        { x: 0.34, y: 0.42, scale: 0.62, speed: 0.024, ph: 4.9, fadeSpd: 0.42, puffs: puffTemplates[5] },
+        { x: 0.42, y: 0.26, scale: 1.42, speed: 0.010, ph: 0.9, fadeSpd: 0.23, puffs: puffTemplates[2] },
+        { x: 0.49, y: 0.74, scale: 0.78, speed: 0.019, ph: 2.1, fadeSpd: 0.35, puffs: puffTemplates[3] },
+        { x: 0.56, y: 0.46, scale: 0.96, speed: 0.015, ph: 3.3, fadeSpd: 0.30, puffs: puffTemplates[0] },
+        { x: 0.62, y: 0.24, scale: 0.64, speed: 0.022, ph: 4.5, fadeSpd: 0.40, puffs: puffTemplates[1] },
+        { x: 0.69, y: 0.66, scale: 1.18, speed: 0.012, ph: 5.6, fadeSpd: 0.27, puffs: puffTemplates[4] },
+        { x: 0.76, y: 0.34, scale: 0.82, speed: 0.017, ph: 1.5, fadeSpd: 0.34, puffs: puffTemplates[3] },
+        { x: 0.83, y: 0.70, scale: 0.58, speed: 0.025, ph: 2.8, fadeSpd: 0.44, puffs: puffTemplates[5] },
+        { x: 0.89, y: 0.40, scale: 1.28, speed: 0.011, ph: 4.0, fadeSpd: 0.25, puffs: puffTemplates[2] },
+        { x: 0.96, y: 0.62, scale: 0.74, speed: 0.020, ph: 5.2, fadeSpd: 0.37, puffs: puffTemplates[1] },
+        { x: 0.16, y: 0.50, scale: 0.56, speed: 0.023, ph: 6.1, fadeSpd: 0.43, puffs: puffTemplates[5] },
+        { x: 0.53, y: 0.58, scale: 0.66, speed: 0.018, ph: 0.5, fadeSpd: 0.36, puffs: puffTemplates[1] }
       ];
 
-      // 3. NODE: Diverse etched geometric shapes pulsing in & out while gliding across the field!
-      this.geoShapes = [
-        { x: 0.08, y: 0.36, r: 28, kind: 'tri',     vx:  0.016, vy:  0.010, rotSpd:  0.42, pulseSpd: 0.85, ph: 0.3 },
-        { x: 0.22, y: 0.66, r: 34, kind: 'hex',     vx:  0.012, vy: -0.008, rotSpd: -0.28, pulseSpd: 0.62, ph: 1.6 },
-        { x: 0.38, y: 0.40, r: 24, kind: 'diamond', vx: -0.014, vy:  0.012, rotSpd:  0.55, pulseSpd: 0.95, ph: 2.9 },
-        { x: 0.54, y: 0.58, r: 38, kind: 'star',    vx:  0.011, vy: -0.011, rotSpd: -0.22, pulseSpd: 0.70, ph: 4.1 },
-        { x: 0.70, y: 0.36, r: 30, kind: 'square',  vx: -0.015, vy:  0.009, rotSpd:  0.36, pulseSpd: 0.78, ph: 5.2 },
-        { x: 0.84, y: 0.62, r: 26, kind: 'pent',    vx:  0.013, vy: -0.012, rotSpd: -0.45, pulseSpd: 0.88, ph: 0.9 },
-        { x: 0.94, y: 0.44, r: 22, kind: 'circle',  vx: -0.017, vy:  0.008, rotSpd:  0.50, pulseSpd: 1.05, ph: 3.4 },
-        { x: 0.46, y: 0.72, r: 20, kind: 'tri',     vx:  0.019, vy: -0.007, rotSpd: -0.60, pulseSpd: 0.92, ph: 2.1 }
-      ];
+      // 3. NODE: 18 lush diverse etched geometric shapes pulsing & gliding across the field!
+      const kinds = ['tri', 'hex', 'diamond', 'star', 'square', 'pent', 'circle', 'oct', 'hexstar'];
+      this.geoShapes = Array.from({ length: 18 }, (_, i) => ({
+        x: ((i * 0.173 + 0.05) % 1.0),
+        y: ((i * 0.317 + 0.12) % 0.82) + 0.09,
+        r: 14 + (i % 5) * 6,
+        kind: kinds[i % kinds.length],
+        vx: ((i % 2 === 0 ? 1 : -1) * (0.009 + (i % 4) * 0.0035)),
+        vy: ((i % 3 === 0 ? 1 : -1) * (0.006 + (i % 3) * 0.003)),
+        rotSpd: (i % 2 === 0 ? 1 : -1) * (0.22 + (i % 5) * 0.11),
+        pulseSpd: 0.58 + (i % 6) * 0.13,
+        ph: i * 0.95
+      }));
 
-      // 4. REVERB: Gliding acoustic ripple emitters fading in & out across the cathedral space!
+      // 4. REVERB: 4 gliding acoustic ripple emitters fading in & out
       this.reverbFoci = [
         { bx: 0.18, by: 0.50, dx: 0.10, dy: 0.22, spdX: 0.24, spdY: 0.31, fadeSpd: 0.33, ph: 0.0 },
         { bx: 0.42, by: 0.54, dx: 0.12, dy: 0.20, spdX: 0.19, spdY: 0.27, fadeSpd: 0.29, ph: 1.8 },
@@ -58,18 +81,23 @@
         { bx: 0.84, by: 0.56, dx: 0.09, dy: 0.18, spdX: 0.28, spdY: 0.33, fadeSpd: 0.41, ph: 5.1 }
       ];
 
-      // 5. DELAY: Delayed exploding particle bursts that echo sideways & pitter out into fine sparks!
-      this.delayBursts = [];
-      this.delaySpawnTimer = 0.2;
+      // 5. DELAY Style A (Ghost Echo Orbs) — 5 ping-pong comet trails with rhythmic decaying echoes!
+      this.delayComets = [
+        { yBase: 0.28, yAmp: 0.14, speed: 0.42, ph: 0.0,  r: 7.5 },
+        { yBase: 0.52, yAmp: 0.20, speed: 0.31, ph: 1.6,  r: 9.0 },
+        { yBase: 0.72, yAmp: 0.15, speed: 0.49, ph: 3.1,  r: 6.5 },
+        { yBase: 0.40, yAmp: 0.22, speed: 0.26, ph: 4.5,  r: 8.0 },
+        { yBase: 0.62, yAmp: 0.12, speed: 0.38, ph: 5.7,  r: 7.0 }
+      ];
 
-      // 6. MIDI: Engraved musical staff notes + mini orbs
-      this.notes = Array.from({ length: 14 }, (_, i) => ({
-        x: (i + 0.5) / 14,
-        lane: (i * 3) % 5,
-        speed: 0.009 + (i % 3) * 0.003,
-        phase: i * 0.9,
+      // 6. MIDI: Full-height grand staff (8 lines top-to-bottom) + 22 drifting notes & mini orbs!
+      this.notes = Array.from({ length: 22 }, (_, i) => ({
+        x: (i + 0.35) / 22,
+        lane: (i * 5) % 8,
+        speed: 0.008 + (i % 4) * 0.0028,
+        phase: i * 0.75,
         hollow: i % 3 === 0,
-        isOrb: i % 4 === 1
+        isOrb: i % 3 === 1
       }));
     }
 
@@ -78,6 +106,10 @@
       this.prevTab = this.activeTab;
       this.activeTab = tabName;
       this.fade = 0.0;
+    }
+
+    setDelayStyle(style) {
+      this.delayStyle = style === 'corridor' ? 'corridor' : 'trails';
     }
 
     resize() {
@@ -104,15 +136,10 @@
         this.fade = Math.min(1.0, this.fade + dt * 3.2);
       }
 
-      // Advance Delay particle bursts whenever Delay tab is visible or fading
-      if (this.activeTab === 'delay' || (this.fade < 1 && this.prevTab === 'delay')) {
-        this._stepDelayParticles(dt);
-      }
-
       const ctx = this.ctx;
       ctx.clearRect(0, 0, this.w, this.h);
 
-      // Subtle antique copperplate horizontal grain across the dock
+      // Subtle antique copperplate horizontal micro-grain
       ctx.save();
       ctx.strokeStyle = 'rgba(220, 228, 240, 0.024)';
       ctx.lineWidth = 0.6;
@@ -151,33 +178,49 @@
       ctx.restore();
     }
 
-    // 1. APPARATUS: Central section radiating & pulsing downward top-to-bottom + two outer wheels growing/shrinking & drifting!
+    // 1. APPARATUS: Unified Mathematical Blueprint!
+    //    - Central radiating top-to-bottom harmonic ripples
+    //    - Connected by subtle geometric polar/tangent guide lines to
+    //    - Parametric Rose Curves (r = cos(k*theta)), Hypotrochoid Spirographs & Golden-Angle Phyllotaxis spirals!
     _drawApparatusEtching(ctx) {
       const t = this.time;
       const w = this.w, h = this.h;
       const cx = w * 0.5;
-      const pivY = -h * 0.18;
+      const pivY = -h * 0.16;
 
-      // Central top-to-bottom radiating ripple arcs (pulsing continuously outward!)
+      // A. Subtle unifying polar coordinate & golden-ratio baseline grid across the whole dock
+      ctx.strokeStyle = 'rgba(218, 228, 244, 0.055)';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.52);
+      ctx.lineTo(w, h * 0.52);
+      // Radial rays fanning from the top center pivot outward into both wings
+      for (let k = -4; k <= 4; k++) {
+        const ang = Math.PI * 0.5 + k * 0.24;
+        ctx.moveTo(cx, pivY);
+        ctx.lineTo(cx + Math.cos(ang) * w * 0.75, pivY + Math.sin(ang) * w * 0.75);
+      }
+      ctx.stroke();
+
+      // B. Central top-to-bottom radiating ripple arcs (pulsing endlessly downward!)
       const rippleCount = 9;
-      const maxRad = h * 1.45;
+      const maxRad = h * 1.48;
       for (let i = 0; i < rippleCount; i++) {
         const p = (t * 0.22 + i / rippleCount) % 1;
-        const rad = h * 0.20 + p * maxRad;
-        const env = Math.sin(p * Math.PI); // Smoothly fades in at top, strongest across middle, melts at bottom
+        const rad = h * 0.18 + p * maxRad;
+        const env = Math.sin(p * Math.PI);
         const pulse = 0.72 + 0.28 * Math.sin(t * 2.4 - i * 0.7);
         const alpha = env * pulse * 0.18;
         ctx.strokeStyle = `rgba(222, 232, 246, ${alpha.toFixed(3)})`;
         ctx.lineWidth = 0.8 + env * 0.75;
         ctx.beginPath();
-        ctx.arc(cx, pivY, rad, Math.PI * 0.24, Math.PI * 0.76);
+        ctx.arc(cx, pivY, rad, Math.PI * 0.14, Math.PI * 0.86);
         ctx.stroke();
 
-        // Fine etched tick beads riding along alternating ripples
         if (i % 2 === 0 && env > 0.2) {
           ctx.fillStyle = `rgba(232, 240, 250, ${(alpha * 1.15).toFixed(3)})`;
-          for (let k = -2; k <= 2; k++) {
-            const a = Math.PI * 0.5 + k * 0.16 + Math.sin(t * 0.8 + i) * 0.04;
+          for (let k = -3; k <= 3; k++) {
+            const a = Math.PI * 0.5 + k * 0.18 + Math.sin(t * 0.7 + i) * 0.04;
             ctx.beginPath();
             ctx.arc(cx + Math.cos(a) * rad, pivY + Math.sin(a) * rad, 1.4, 0, Math.PI * 2);
             ctx.fill();
@@ -185,67 +228,97 @@
         }
       }
 
-      // Two outside spinning celestial wheels growing/shrinking AND drifting gently in space!
-      const wheels = [
-        { bx: w * 0.12, by: h * 0.52, spd:  0.34, ph: 0.0 },
-        { bx: w * 0.88, by: h * 0.52, spd: -0.38, ph: 2.3 }
+      // C. Mid-wing Fibonacci / Golden-Angle Phyllotaxis spirals (137.508° mathematical botanical geometry!)
+      const goldenAng = 2.399963229728653;
+      for (const [fx, dir, ph] of [[w * 0.30, 1, 0.0], [w * 0.70, -1, 1.9]]) {
+        const px = fx + Math.sin(t * 0.32 + ph) * 18;
+        const py = h * 0.52 + Math.cos(t * 0.40 + ph) * 12;
+        const breath = 0.78 + 0.28 * Math.sin(t * 0.62 + ph);
+        ctx.fillStyle = 'rgba(224, 234, 248, 0.16)';
+        for (let n = 1; n <= 38; n++) {
+          const r = Math.sqrt(n) * 7.2 * breath;
+          const a = n * goldenAng + t * 0.28 * dir;
+          const x = px + Math.cos(a) * r;
+          const y = py + Math.sin(a) * r;
+          ctx.beginPath();
+          ctx.arc(x, y, 0.9 + (1 - n / 42) * 1.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // D. Outer Wings: Parametric Mathematical Rose Curves (r = R·cos(k·θ)) + Hypotrochoid Spirographs!
+      const mathNodes = [
+        { bx: w * 0.11, by: h * 0.52, spd:  0.26, kPetals: 5, ph: 0.0 },
+        { bx: w * 0.89, by: h * 0.52, spd: -0.29, kPetals: 6, ph: 2.2 }
       ];
-      for (const wh of wheels) {
-        const mx = wh.bx + Math.sin(t * 0.42 + wh.ph) * 26;
-        const my = wh.by + Math.cos(t * 0.55 + wh.ph) * 16;
-        const scalePulse = 0.70 + 0.36 * (0.5 + 0.5 * Math.sin(t * 0.78 + wh.ph));
-        const rOuter = 48 * scalePulse;
+      for (const mn of mathNodes) {
+        const mx = mn.bx + Math.sin(t * 0.38 + mn.ph) * 22;
+        const my = mn.by + Math.cos(t * 0.48 + mn.ph) * 14;
+        const scalePulse = 0.72 + 0.34 * (0.5 + 0.5 * Math.sin(t * 0.70 + mn.ph));
+        const R = 52 * scalePulse;
 
         ctx.save();
         ctx.translate(mx, my);
-        ctx.rotate(t * wh.spd);
+        ctx.rotate(t * mn.spd);
 
-        ctx.strokeStyle = 'rgba(220, 230, 244, 0.16)';
+        // Parametric Rose Curve: r(θ) = R * cos(k * θ)
+        ctx.strokeStyle = 'rgba(224, 234, 248, 0.17)';
         ctx.lineWidth = 0.95;
         ctx.beginPath();
-        ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
+        const steps = 110;
+        for (let s = 0; s <= steps; s++) {
+          const th = (s / steps) * Math.PI * 2;
+          const r = R * Math.cos(mn.kPetals * th);
+          const x = Math.cos(th) * r;
+          const y = Math.sin(th) * r;
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
         ctx.stroke();
 
-        ctx.strokeStyle = 'rgba(220, 230, 244, 0.10)';
-        ctx.lineWidth = 0.75;
+        // Outer circumscribed epicycloid/spirograph ring with harmonic ticks
+        ctx.strokeStyle = 'rgba(218, 228, 244, 0.11)';
+        ctx.lineWidth = 0.8;
         ctx.beginPath();
-        ctx.arc(0, 0, rOuter * 0.62, 0, Math.PI * 2);
+        ctx.arc(0, 0, R * 1.04, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Rotating engraved compass ticks & spokes
+        // Inner morphing Hypotrochoid curve
+        ctx.strokeStyle = 'rgba(224, 234, 248, 0.12)';
         ctx.beginPath();
-        for (let k = 0; k < 16; k++) {
-          const a = (k / 16) * Math.PI * 2;
-          const r0 = k % 4 === 0 ? rOuter * 0.24 : rOuter * 0.76;
-          ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
-          ctx.lineTo(Math.cos(a) * rOuter * 1.08, Math.sin(a) * rOuter * 1.08);
+        const R1 = R * 0.58, r1 = R * 0.18, d1 = R * (0.28 + 0.12 * Math.sin(t * 0.5 + mn.ph));
+        for (let s = 0; s <= 90; s++) {
+          const th = (s / 90) * Math.PI * 6;
+          const x = (R1 - r1) * Math.cos(th) + d1 * Math.cos(((R1 - r1) / r1) * th);
+          const y = (R1 - r1) * Math.sin(th) - d1 * Math.sin(((R1 - r1) / r1) * th);
+          if (s === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
         }
         ctx.stroke();
         ctx.restore();
       }
     }
 
-    // 2. SOUND / NODE: Diverse etched geometric shapes pulsing in & out and gliding across the field!
+    // 2. SOUND / NODE: 18 lush diverse etched geometric shapes pulsing in & out while gliding across the field!
     _drawNodeEtching(ctx) {
       const t = this.time;
       const w = this.w, h = this.h;
 
       for (const sh of this.geoShapes) {
-        // Wrap seamlessly across field with gentle wandering wave
-        const nx = (((sh.x + t * sh.vx) % 1.16) + 1.16) % 1.16 - 0.08;
-        const ny = (((sh.y + t * sh.vy) % 1.20) + 1.20) % 1.20 - 0.10;
+        const nx = (((sh.x + t * sh.vx) % 1.14) + 1.14) % 1.14 - 0.07;
+        const ny = (((sh.y + t * sh.vy) % 1.18) + 1.18) % 1.18 - 0.09;
         const x = nx * w;
-        const y = ny * h + Math.sin(t * 0.9 + sh.ph) * 8;
+        const y = ny * h + Math.sin(t * 0.85 + sh.ph) * 7;
 
-        const pulse = 0.5 + 0.5 * Math.sin(t * sh.pulseSpd + sh.ph); // 0..1 smooth breath
-        const rad = sh.r * (0.62 + pulse * 0.56);
-        const alpha = 0.06 + pulse * 0.15;
+        const pulse = 0.5 + 0.5 * Math.sin(t * sh.pulseSpd + sh.ph);
+        const rad = sh.r * (0.58 + pulse * 0.58);
+        const alpha = 0.055 + pulse * 0.16;
 
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(t * sh.rotSpd + sh.ph);
         ctx.strokeStyle = `rgba(222, 232, 246, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = 0.95;
+        ctx.lineWidth = 0.92;
 
         if (sh.kind === 'circle') {
           ctx.beginPath();
@@ -253,23 +326,23 @@
           ctx.stroke();
           ctx.setLineDash([3, 4]);
           ctx.beginPath();
-          ctx.arc(0, 0, rad * 0.62, 0, Math.PI * 2);
+          ctx.arc(0, 0, rad * 0.58, 0, Math.PI * 2);
           ctx.stroke();
           ctx.setLineDash([]);
         } else if (sh.kind === 'diamond') {
           ctx.beginPath();
           ctx.moveTo(0, -rad * 1.25);
-          ctx.lineTo(rad * 0.85, 0);
+          ctx.lineTo(rad * 0.82, 0);
           ctx.lineTo(0, rad * 1.25);
-          ctx.lineTo(-rad * 0.85, 0);
+          ctx.lineTo(-rad * 0.82, 0);
           ctx.closePath();
           ctx.stroke();
           ctx.beginPath();
           ctx.moveTo(0, -rad * 1.25); ctx.lineTo(0, rad * 1.25);
-          ctx.moveTo(-rad * 0.85, 0); ctx.lineTo(rad * 0.85, 0);
+          ctx.moveTo(-rad * 0.82, 0); ctx.lineTo(rad * 0.82, 0);
           ctx.stroke();
-        } else if (sh.kind === 'star') {
-          const pts = 5;
+        } else if (sh.kind === 'star' || sh.kind === 'hexstar') {
+          const pts = sh.kind === 'star' ? 5 : 6;
           ctx.beginPath();
           for (let k = 0; k <= pts * 2; k++) {
             const a = (k / (pts * 2)) * Math.PI * 2;
@@ -279,7 +352,7 @@
           }
           ctx.stroke();
         } else {
-          const sides = sh.kind === 'tri' ? 3 : (sh.kind === 'square' ? 4 : (sh.kind === 'pent' ? 5 : 6));
+          const sides = sh.kind === 'tri' ? 3 : (sh.kind === 'square' ? 4 : (sh.kind === 'pent' ? 5 : (sh.kind === 'oct' ? 8 : 6)));
           ctx.beginPath();
           for (let k = 0; k <= sides; k++) {
             const a = (k / sides) * Math.PI * 2;
@@ -287,13 +360,12 @@
             else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
           }
           ctx.stroke();
-          // Quirky inner inscribed echo polygon
           ctx.strokeStyle = `rgba(222, 232, 246, ${(alpha * 0.55).toFixed(3)})`;
           ctx.beginPath();
           for (let k = 0; k <= sides; k++) {
             const a = (k / sides) * Math.PI * 2 + Math.PI / sides;
-            if (k === 0) ctx.moveTo(Math.cos(a) * rad * 0.56, Math.sin(a) * rad * 0.56);
-            else ctx.lineTo(Math.cos(a) * rad * 0.56, Math.sin(a) * rad * 0.56);
+            if (k === 0) ctx.moveTo(Math.cos(a) * rad * 0.55, Math.sin(a) * rad * 0.55);
+            else ctx.lineTo(Math.cos(a) * rad * 0.55, Math.sin(a) * rad * 0.55);
           }
           ctx.stroke();
         }
@@ -301,19 +373,22 @@
       }
     }
 
-    // 3. MIDI / ORBS: Waving gossamer staff + drifting engraved notes & mini orbs
+    // 3. MIDI / ORBS: Full top-to-bottom stretching musical grand staff + drifting notes & glowing mini orbs!
     _drawMidiEtching(ctx) {
       const t = this.time;
       const w = this.w, h = this.h;
-      const topY = h * 0.26;
-      const gap = 14;
+      const lineCount = 8;
+      const topPad = h * 0.08;
+      const botPad = h * 0.08;
+      const span = Math.max(40, h - topPad - botPad);
+      const gap = span / (lineCount - 1);
 
       ctx.strokeStyle = 'rgba(218, 226, 238, 0.11)';
       ctx.lineWidth = 0.8;
-      for (let line = 0; line < 5; line++) {
+      for (let line = 0; line < lineCount; line++) {
         ctx.beginPath();
-        for (let x = 0; x <= w; x += 32) {
-          const y = topY + line * gap + Math.sin(x * 0.008 + t * 0.7 + line * 0.3) * 4.0;
+        for (let x = 0; x <= w; x += 28) {
+          const y = topPad + line * gap + Math.sin(x * 0.0075 + t * 0.65 + line * 0.35) * 4.5;
           if (x === 0) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
@@ -322,20 +397,19 @@
 
       for (const n of this.notes) {
         const nx = ((n.x + t * n.speed) % 1.06 - 0.03) * w;
-        const ny = topY + n.lane * gap + Math.sin(nx * 0.008 + t * 0.7 + n.lane * 0.3) * 4.0;
-        const pulse = 0.65 + 0.35 * Math.sin(t * 1.4 + n.phase);
+        const ny = topPad + n.lane * gap + Math.sin(nx * 0.0075 + t * 0.65 + n.lane * 0.35) * 4.5;
+        const pulse = 0.60 + 0.40 * Math.sin(t * 1.45 + n.phase);
         ctx.save();
         ctx.translate(nx, ny);
-        ctx.strokeStyle = `rgba(226, 235, 248, ${(0.18 * pulse).toFixed(3)})`;
+        ctx.strokeStyle = `rgba(226, 235, 248, ${(0.19 * pulse).toFixed(3)})`;
         ctx.fillStyle = `rgba(226, 235, 248, ${(0.14 * pulse).toFixed(3)})`;
         ctx.lineWidth = 0.95;
         if (n.isOrb) {
-          // Mini glowing etched orb with tiny halo ring!
           ctx.beginPath();
-          ctx.arc(0, 0, 4.2 * pulse, 0, Math.PI * 2);
+          ctx.arc(0, 0, 4.4 * pulse, 0, Math.PI * 2);
           ctx.fill();
           ctx.beginPath();
-          ctx.arc(0, 0, 8.5 * pulse, 0, Math.PI * 2);
+          ctx.arc(0, 0, 9.2 * pulse, 0, Math.PI * 2);
           ctx.stroke();
         } else {
           ctx.beginPath();
@@ -351,13 +425,12 @@
       }
     }
 
-    // 4. MOD TAB: Bold, gleaming silver-ink Victorian Harmonograph / Lissajous curves clearly visible through the glass panes!
+    // 4. MOD TAB: Bold, gleaming silver-ink Victorian Harmonograph / Lissajous curves
     _drawModEtching(ctx) {
       const t = this.time;
       const w = this.w, h = this.h;
       const cy = h * 0.52;
 
-      // 4 rich sweeping harmonic ribbons clearly visible behind & through the frosted Mod boxes
       for (let layer = 0; layer < 4; layer++) {
         const freq = 0.010 + layer * 0.0045;
         const amp = 26 + layer * 13;
@@ -374,7 +447,6 @@
         ctx.stroke();
       }
 
-      // Drifting etched Lissajous harmonograph loops weaving left-to-right across the panel!
       for (let k = 0; k < 2; k++) {
         const lx = w * (0.25 + k * 0.5) + Math.sin(t * 0.35 + k * 2.1) * (w * 0.14);
         const ly = h * 0.52 + Math.cos(t * 0.42 + k) * 14;
@@ -392,16 +464,15 @@
       }
     }
 
-    // 5. RINGS TAB: Engraved rings rotating at different speeds, gliding smoothly around space & fading in and out!
+    // 5. RINGS TAB: 10 engraved rings rotating, gliding & fading smoothly in/out
     _drawRingsEtching(ctx) {
       const t = this.time;
       const w = this.w, h = this.h;
 
       for (const r of this.rings) {
-        const fade = 0.5 - 0.5 * Math.cos(t * r.fadeSpd + r.ph); // Smooth fade in & out!
+        const fade = 0.5 - 0.5 * Math.cos(t * r.fadeSpd + r.ph);
         if (fade < 0.04) continue;
 
-        // Lively Lissajous-like drifting movement around the dock space
         const cx = r.bx * w + Math.sin(t * r.driftSpd + r.ph) * r.driftX;
         const cy = r.by * h + Math.cos(t * r.driftSpd * 1.35 + r.ph * 1.4) * r.driftY;
         const breathe = 0.84 + 0.28 * Math.sin(t * 0.55 + r.ph);
@@ -415,7 +486,6 @@
         ctx.rotate(tilt);
         ctx.globalAlpha *= (0.14 + fade * 0.86);
 
-        // Outer fine-line double-engraved ring
         ctx.strokeStyle = 'rgba(224, 232, 245, 0.19)';
         ctx.lineWidth = 1.1;
         ctx.beginPath();
@@ -428,7 +498,6 @@
         ctx.ellipse(0, 0, rx * 0.86, ry * 0.86, 0, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Rotating engraved hatching cross-ticks
         ctx.strokeStyle = 'rgba(230, 238, 248, 0.16)';
         ctx.lineWidth = 0.8;
         ctx.beginPath();
@@ -441,7 +510,6 @@
         }
         ctx.stroke();
 
-        // Orbiting tiny engraving bead
         const bx = Math.cos(spin * 1.8) * rx;
         const by = Math.sin(spin * 1.8) * ry;
         ctx.fillStyle = 'rgba(240, 245, 255, 0.28)';
@@ -453,32 +521,31 @@
       }
     }
 
-    // 6. CLOUDS TAB: Dreamy woodblock / astronomical-plate swirling cloud puffs + stipple mist fading in & out!
+    // 6. CLOUDS TAB: 16 dreamy woodblock clouds blooming smoothly in & out across the whole dock!
     _drawCloudsEtching(ctx) {
       const t = this.time;
       const w = this.w, h = this.h;
 
       for (const cl of this.clouds) {
         const xNorm = ((cl.x + t * cl.speed) % 1.24) - 0.12;
-        const fade = 0.5 - 0.5 * Math.cos(t * cl.fadeSpd + cl.ph);
-        if (fade < 0.04) continue;
+        const bloom = 0.5 - 0.5 * Math.cos(t * cl.fadeSpd + cl.ph); // 0 -> 1 -> 0 bloom lifecycle
+        if (bloom < 0.04) continue;
 
         const cx = xNorm * w;
-        const cy = cl.y * h + Math.sin(t * 0.55 + cl.ph) * 8.0;
-        const sc = cl.scale * (0.90 + 0.16 * Math.sin(t * 0.4 + cl.ph));
+        const cy = cl.y * h + Math.sin(t * 0.52 + cl.ph) * 8.0;
+        // Gently expands as it blooms in, softens as it fades out!
+        const sc = cl.scale * (0.76 + bloom * 0.34);
 
         ctx.save();
         ctx.translate(cx, cy);
-        ctx.globalAlpha *= (0.12 + fade * 0.88);
+        ctx.globalAlpha *= (0.10 + bloom * 0.90);
 
-        // Layered airy etched cumulus puffs (overlapping soft stippled circles + delicate interior curls!)
         for (let i = 0; i < cl.puffs.length; i++) {
           const [px, py, pr] = cl.puffs[i];
           const rx = px * sc;
           const ry = py * sc;
           const rad = pr * sc;
 
-          // Whisper-soft greyscale cloud body wash
           const grad = ctx.createRadialGradient(rx, ry - rad * 0.2, 1, rx, ry, rad * 1.15);
           grad.addColorStop(0, 'rgba(224, 232, 246, 0.075)');
           grad.addColorStop(0.7, 'rgba(216, 226, 242, 0.03)');
@@ -488,14 +555,12 @@
           ctx.arc(rx, ry, rad * 1.15, 0, Math.PI * 2);
           ctx.fill();
 
-          // Quirky broken fine-line ink arc on the upper crown (gives authentic airy cloud-sketch feel!)
           ctx.strokeStyle = 'rgba(228, 236, 248, 0.16)';
           ctx.lineWidth = 0.9;
           ctx.beginPath();
           ctx.arc(rx, ry, rad, Math.PI * 1.08, Math.PI * 1.92);
           ctx.stroke();
 
-          // Delicate woodblock inner curl spiral on hero puffs
           if (i === 1 || i === 2) {
             ctx.strokeStyle = 'rgba(220, 230, 244, 0.11)';
             ctx.lineWidth = 0.7;
@@ -505,7 +570,6 @@
           }
         }
 
-        // Quirky horizontal etched mist streaks & floating wind-swirl trailing beneath the cloud
         ctx.strokeStyle = 'rgba(220, 230, 244, 0.13)';
         ctx.lineWidth = 0.8;
         ctx.beginPath();
@@ -524,7 +588,7 @@
       }
     }
 
-    // 7. REVERB TAB: Soft breathing arches + gliding acoustic pulse emitters fading in & out!
+    // 7. REVERB TAB: Breathing cathedral arches + 4 gliding acoustic ripple emitters
     _drawReverbEtching(ctx) {
       const t = this.time;
       const w = this.w, h = this.h;
@@ -543,7 +607,6 @@
         ctx.stroke();
       }
 
-      // 4 gliding pulsing acoustic reflection centers smoothly fading in & out as they drift!
       for (const f of this.reverbFoci) {
         const fade = 0.5 - 0.5 * Math.cos(t * f.fadeSpd + f.ph);
         if (fade < 0.05) continue;
@@ -565,95 +628,91 @@
       ctx.setLineDash([]);
     }
 
-    // 8. DELAY TAB: Etched particles exploding in bursts & echo-repeating sideways as they pitter out!
-    _stepDelayParticles(dt) {
-      this.delaySpawnTimer -= dt;
-      if (this.delaySpawnTimer <= 0 && this.delayBursts.length < 22) {
-        this.delaySpawnTimer = 1.15 + Math.random() * 0.65;
-        const startX = 0.12 + Math.random() * 0.28;
-        const baseY = 0.26 + Math.random() * 0.48;
-        const dir = Math.random() < 0.5 ? 1 : -1;
-        const originX = dir > 0 ? startX : (1.0 - startX);
-
-        // Spawn 1 primary explosion + 4 delayed smaller echo bursts shifting across the dock & pittering out!
-        for (let tap = 0; tap < 5; tap++) {
-          const decay = Math.pow(0.68, tap);
-          const count = Math.max(4, Math.round(14 * decay));
-          const sparks = [];
-          for (let k = 0; k < count; k++) {
-            const ang = (k / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.45;
-            const spd = (26 + Math.random() * 52) * decay;
-            sparks.push({
-              ang,
-              spd,
-              size: (1.2 + Math.random() * 1.4) * (0.65 + 0.35 * decay),
-              rayLen: (5 + Math.random() * 9) * decay
-            });
-          }
-          this.delayBursts.push({
-            xNorm: originX + dir * tap * 0.145,
-            yNorm: baseY + Math.sin(tap * 1.4) * 0.10,
-            delay: tap * 0.34,
-            age: 0,
-            maxAge: 0.95 + decay * 0.65,
-            decay,
-            sparks
-          });
-        }
-      }
-
-      for (let i = this.delayBursts.length - 1; i >= 0; i--) {
-        const b = this.delayBursts[i];
-        if (b.delay > 0) {
-          b.delay -= dt;
-        } else {
-          b.age += dt;
-          if (b.age >= b.maxAge) this.delayBursts.splice(i, 1);
-        }
-      }
-    }
-
+    // 8. DELAY TAB: Two selectable etching concepts to audition live!
+    //    - Style A ('trails'): Ping-pong gliding comet orbs leaving 7 rhythmically decaying ghost-ring echoes!
+    //    - Style B ('corridor'): Engraved acoustic wave pulses bouncing left <-> right off walls in decaying echo trains!
     _drawDelayEtching(ctx) {
+      const t = this.time;
       const w = this.w, h = this.h;
 
-      for (const b of this.delayBursts) {
-        if (b.delay > 0) continue;
-        const p = Math.min(1, b.age / b.maxAge);
-        const ease = 1 - Math.pow(1 - p, 2.4);
-        const fade = Math.pow(1 - p, 1.5) * b.decay;
-        if (fade < 0.015) continue;
+      if (this.delayStyle === 'corridor') {
+        // STYLE B: Acoustic Wave Corridor — engraved curved wave-fronts sweeping L->R & bouncing back R->L with fading echoes!
+        const trains = [
+          { spd: 0.26, ph: 0.0,  yMid: 0.50 },
+          { spd: 0.19, ph: 1.7,  yMid: 0.44 },
+          { spd: 0.33, ph: 3.4,  yMid: 0.56 }
+        ];
+        for (const tr of trains) {
+          for (let echo = 0; echo < 6; echo++) {
+            const decay = Math.pow(0.72, echo);
+            const rawP = ((t * tr.spd - echo * 0.065 + tr.ph) % 2 + 2) % 2;
+            const dir = rawP <= 1 ? 1 : -1;
+            const u = rawP <= 1 ? rawP : (2 - rawP); // Triangle bounce 0 -> 1 -> 0!
+            const x = w * (0.04 + u * 0.92);
+            const curve = dir * (18 + echo * 6);
+            const alpha = decay * 0.21;
 
-        const cx = b.xNorm * w;
-        const cy = b.yNorm * h;
-
-        // Delicate engraved expanding shock-ring
-        ctx.strokeStyle = `rgba(226, 235, 248, ${(fade * 0.18).toFixed(3)})`;
-        ctx.lineWidth = 0.85;
-        ctx.setLineDash([2, 3]);
-        ctx.beginPath();
-        ctx.arc(cx, cy, 4 + ease * 36 * b.decay, 0, Math.PI * 2);
-        ctx.stroke();
+            ctx.strokeStyle = `rgba(226, 236, 250, ${alpha.toFixed(3)})`;
+            ctx.lineWidth = 1.25 * decay + 0.35;
+            ctx.setLineDash(echo >= 3 ? [4, 5] : []);
+            ctx.beginPath();
+            ctx.moveTo(x - curve * 0.35, h * 0.08);
+            ctx.quadraticCurveTo(x + curve, h * tr.yMid, x - curve * 0.35, h * 0.92);
+            ctx.stroke();
+          }
+        }
         ctx.setLineDash([]);
+        return;
+      }
 
-        // Exploding etched particle rays & pittering-out specks
-        for (const sp of b.sparks) {
-          const dist = ease * sp.spd;
-          const px = cx + Math.cos(sp.ang) * dist;
-          const py = cy + Math.sin(sp.ang) * dist + p * p * 12; // subtle gravity pitter-out!
-          const tx = cx + Math.cos(sp.ang) * Math.max(0, dist - sp.rayLen * (1 - p));
-          const ty = cy + Math.sin(sp.ang) * Math.max(0, dist - sp.rayLen * (1 - p)) + p * p * 9;
+      // STYLE A (Default): Ping-Pong Ghost Echo Orbs — smooth etched orbs bouncing across the dock leaving 7 fading echo rings!
+      for (const c of this.delayComets) {
+        const taps = 8;
+        const tapGapSec = 0.22;
+        const pts = [];
+        for (let k = 0; k < taps; k++) {
+          const tk = t - k * tapGapSec;
+          const xNorm = 0.5 + 0.44 * Math.sin(tk * c.speed + c.ph);
+          const yNorm = c.yBase + c.yAmp * Math.sin(tk * c.speed * 2.0 + c.ph * 1.3);
+          pts.push({ x: xNorm * w, y: yNorm * h, decay: Math.pow(0.74, k), k });
+        }
 
-          ctx.strokeStyle = `rgba(224, 234, 248, ${(fade * 0.22).toFixed(3)})`;
-          ctx.lineWidth = 0.85;
+        // Gossamer engraved path ribbon linking the head orb to its trailing echoes
+        ctx.strokeStyle = 'rgba(220, 230, 244, 0.095)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        pts.forEach((p, idx) => {
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.stroke();
+
+        // Draw each decaying echo ring (lead orb crispest, each delayed tap smaller & fainter!)
+        for (const p of pts) {
+          const r = c.r * (0.45 + 0.65 * p.decay);
+          ctx.strokeStyle = `rgba(230, 238, 250, ${(p.decay * 0.24).toFixed(3)})`;
+          ctx.lineWidth = p.k === 0 ? 1.2 : 0.85;
           ctx.beginPath();
-          ctx.moveTo(tx, ty);
-          ctx.lineTo(px, py);
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
           ctx.stroke();
 
-          ctx.fillStyle = `rgba(238, 244, 255, ${(fade * 0.28).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(px, py, sp.size * (1 - p * 0.45), 0, Math.PI * 2);
-          ctx.fill();
+          if (p.k === 0) {
+            // Crisp engraved cross-reticle & bright core on lead orb
+            ctx.fillStyle = 'rgba(238, 245, 255, 0.24)';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r * 0.42, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, r * 1.65, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(226, 236, 248, 0.11)';
+            ctx.stroke();
+          } else {
+            // Tiny echo dot in the center of each trailing ghost ring
+            ctx.fillStyle = `rgba(230, 238, 250, ${(p.decay * 0.20).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, 1.4, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
     }

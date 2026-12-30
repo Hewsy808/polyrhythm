@@ -2456,10 +2456,19 @@
     });
   });
 
-  // Delay selects
+  // Delay selects + Delay Etching Style Audition Toggle (Style A: Echo Trails vs Style B: Wave Corridor)
   document.getElementById('delModeSelect').addEventListener('change', (e) => audio.setDelayParam('mode', e.target.value));
   document.getElementById('delDivL').addEventListener('change', (e) => audio.setDelayParam('divL', parseFloat(e.target.value)));
   document.getElementById('delDivR').addEventListener('change', (e) => audio.setDelayParam('divR', parseFloat(e.target.value)));
+  const btnDelayArtStyle = document.getElementById('btnDelayArtStyle');
+  if (btnDelayArtStyle && dockArt) {
+    btnDelayArtStyle.addEventListener('click', () => {
+      const next = dockArt.delayStyle === 'trails' ? 'corridor' : 'trails';
+      dockArt.setDelayStyle(next);
+      btnDelayArtStyle.textContent = next === 'trails' ? 'Art: A' : 'Art: B';
+      showToast(next === 'trails' ? 'Delay Art A: Ping-Pong Ghost Echo Orbs' : 'Delay Art B: Bouncing Acoustic Wave Corridor');
+    });
+  }
 
   // Left Tool Dock Spawn Buttons
   document.getElementById('btnAddCircle').addEventListener('click', () => {
