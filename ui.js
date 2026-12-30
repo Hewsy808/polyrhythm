@@ -445,6 +445,39 @@
         ctx.stroke();
         ctx.restore();
       }
+    } else if (engine.apparatus === 'rosette') {
+      // Glowing polar rose / lotus petal mandala guides!
+      const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, scale * 0.28);
+      g.addColorStop(0, 'rgba(244, 114, 182, 0.22)');
+      g.addColorStop(0.55, 'rgba(125, 211, 252, 0.10)');
+      g.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, scale * 0.28, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const orb of engine.orbs) {
+        const hue = orb.hue !== undefined ? orb.hue : 200;
+        const glow = orb.orbitGlow || 0;
+        const bloom = orb.ringBloom || 0;
+        const R = (orb.baseRadius || 0.45) * scale + bloom * 1.6;
+        const kPetals = orb.kPetals || 3;
+        const tilt = orb.tilt || 0;
+        ctx.beginPath();
+        const segs = 72;
+        for (let s = 0; s <= segs; s++) {
+          const a = (s / segs) * Math.PI * 2;
+          const r = R * (0.28 + 0.72 * Math.cos(kPetals * a));
+          const px = cx + r * Math.cos(a + tilt);
+          const py = cy + r * Math.sin(a + tilt);
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        strokeZeroBandRingBloom(hue, bloom);
+        ctx.strokeStyle = `hsla(${hue.toFixed(0)}, 98%, ${(66 + glow * 14).toFixed(0)}%, ${(0.095 + glow * 0.46).toFixed(3)})`;
+        ctx.lineWidth = 0.95 + glow * 1.5;
+        ctx.stroke();
+      }
     } else {
       const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, scale * 0.42);
       g.addColorStop(0, 'rgba(56, 189, 248, 0.18)');
@@ -1728,6 +1761,210 @@
       } catch (err) {
         showToast(`Import failed: ${err.message}`);
       }
+    });
+  }
+
+  // =========================================================================
+  // Smart Musical Randomizer (Curated Relaxing Ranges + Section Rolls + Locks)
+  // =========================================================================
+  const btnRandomize = document.getElementById('btnRandomize');
+  const btnRandMenu = document.getElementById('btnRandMenu');
+  const randPopover = document.getElementById('randPopover');
+  const chkRandLockBpm = document.getElementById('chkRandLockBpm');
+  const chkRandLockKey = document.getElementById('chkRandLockKey');
+
+  const randPick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const randRange = (a, b) => a + Math.random() * (b - a);
+
+  function smartRandomize(scope) {
+    const lockBpm = !chkRandLockBpm || chkRandLockBpm.checked;
+    const lockKey = !chkRandLockKey || chkRandLockKey.checked;
+
+    const LUSH_SCALES = [
+      'Natural Minor', 'Dorian', 'Lydian', 'Major 9 (Lush)',
+      'Minor 9 (Lush)', 'Pentatonic Maj', 'Pentatonic Min', 'Hirajoshi', 'Major'
+    ];
+    const LUSH_VOICES = [
+      'warmfm', 'lush', 'prophet', 'kalimba', 'feltpiano',
+      'handpan', 'starbell', 'celesta', 'nylon', 'marimba'
+    ];
+    const MODES = ['pendulum', 'gravity', 'binary', 'vortex', 'rosette', 'infinity', 'orbit', 'wave'];
+
+    if (scope === 'full' || scope === 'motion') {
+      if (!lockBpm) {
+        const bpm = Math.round(randRange(76, 126));
+        engine.bpm = bpm;
+        bpmInput.value = String(bpm);
+        audio.setBpm(bpm);
+      }
+      if (!lockKey) {
+        const root = 36 + Math.floor(Math.random() * 12);
+        const sc = randPick(LUSH_SCALES);
+        engine.rootMidi = root;
+        engine.scaleName = sc;
+        rootSelect.value = String(root);
+        scaleSelect.value = sc;
+        audio.setMusicalKey(root, sc);
+      }
+
+      const mode = randPick(MODES);
+      const prevVoice = engine.shapes[0] ? engine.shapes[0].synthType : 'warmfm';
+      engine.orbCount = Math.round(randRange(7, 14));
+      engine.macroBars = randPick([16, 24, 32, 48, 64]);
+      engine.phaseSpread = parseFloat(randRange(0.70, 1.45).toFixed(2));
+      engine.motionWarp = parseFloat(randRange(-0.45, 0.55).toFixed(2));
+      engine.consonanceWeight = parseFloat(randRange(0.55, 0.90).toFixed(2));
+      engine.harmonicDrift = parseFloat(randRange(0.0, 0.40).toFixed(2));
+      engine.evolutionDrift = parseFloat(randRange(0.10, 0.55).toFixed(2));
+
+      setApparatusMode(mode);
+      if (engine.shapes[0]) engine.shapes[0].synthType = prevVoice;
+
+      // 35% chance to drop a tasteful off-axis Attractor or Repeller for extra kinetic magic!
+      if (Math.random() < 0.35) {
+        const side = Math.random() < 0.5 ? -1 : 1;
+        engine.addShape({
+          type: Math.random() < 0.6 ? 'attractor' : 'repeller',
+          x: side * randRange(0.24, 0.52),
+          y: randRange(-0.35, 0.35),
+          radius: parseFloat(randRange(0.20, 0.32).toFixed(2)),
+          fieldStrength: parseFloat(randRange(0.55, 1.05).toFixed(2))
+        });
+        engine.selectedShapeId = engine.shapes[0].id;
+      }
+
+      K.orbs.setValue(engine.orbCount, false);
+      K.macroBars.setValue(engine.macroBars, false);
+      K.phaseSpread.setValue(engine.phaseSpread, false);
+      K.motionWarp.setValue(engine.motionWarp, false);
+      K.harmony.setValue(engine.consonanceWeight, false);
+      K.harmDrift.setValue(engine.harmonicDrift, false);
+      K.slowDrift.setValue(engine.evolutionDrift, false);
+    }
+
+    if (scope === 'full' || scope === 'sound') {
+      const voice = randPick(LUSH_VOICES);
+      const axis = engine.shapes[0];
+      if (axis) {
+        axis.soundMode = 'synth';
+        axis.synthType = voice;
+        axis.randVol = parseFloat(randRange(0.14, 0.48).toFixed(2));
+        axis.randPitch = Math.round(randRange(2, 10));
+        axis.randTimbre = parseFloat(randRange(0.18, 0.55).toFixed(2));
+      }
+
+      K.warmth.setValue(parseFloat(randRange(0.16, 0.48).toFixed(2)), true);
+
+      // Tasteful Rings
+      const rMode = randPick(['sympathetic', 'modal', 'inharmonic', 'shimmer']);
+      if (ringsModeSelect) ringsModeSelect.value = rMode;
+      audio.setRingsParam('mode', rMode);
+      K.rgSend.setValue(parseFloat(randRange(0.16, 0.56).toFixed(2)), true);
+      K.rgStructure.setValue(parseFloat(randRange(0.20, 0.80).toFixed(2)), true);
+      K.rgBrightness.setValue(parseFloat(randRange(0.42, 0.82).toFixed(2)), true);
+      K.rgDamping.setValue(parseFloat(randRange(0.48, 0.82).toFixed(2)), true);
+      K.rgPosition.setValue(parseFloat(randRange(0.18, 0.78).toFixed(2)), true);
+      K.rgFeedback.setValue(parseFloat(randRange(0.12, 0.46).toFixed(2)), true);
+
+      // Tasteful Clouds
+      const clPitch = randPick([0, 0, 0, 12, 7, -12]);
+      K.clSend.setValue(parseFloat(randRange(0.14, 0.42).toFixed(2)), true);
+      K.clPos.setValue(parseFloat(randRange(0.15, 0.75).toFixed(2)), true);
+      K.clSize.setValue(parseFloat(randRange(0.35, 0.80).toFixed(2)), true);
+      K.clPitch.setValue(clPitch, true);
+      syncCloudsPitchPills(clPitch);
+      K.clDensity.setValue(parseFloat(randRange(0.35, 0.75).toFixed(2)), true);
+      K.clTexture.setValue(parseFloat(randRange(0.45, 0.85).toFixed(2)), true);
+      K.clFeedback.setValue(parseFloat(randRange(0.12, 0.44).toFixed(2)), true);
+
+      // Tasteful Reverb & Delay
+      K.revSend.setValue(parseFloat(randRange(0.34, 0.68).toFixed(2)), true);
+      K.revDecay.setValue(parseFloat(randRange(2.6, 6.4).toFixed(1)), true);
+      K.revDamp.setValue(Math.round(randRange(3400, 9200) / 100) * 100, true);
+      K.revShimmer.setValue(parseFloat(randRange(0.15, 0.55).toFixed(2)), true);
+
+      const dMode = randPick(['pingpong', 'stereo']);
+      const dL = randPick([0.5, 0.75, 1.0]);
+      const dR = randPick([0.5, 0.75, 1.0, 1.5]);
+      document.getElementById('delModeSelect').value = dMode;
+      document.getElementById('delDivL').value = String(dL);
+      document.getElementById('delDivR').value = String(dR);
+      audio.setDelayParam('mode', dMode);
+      audio.setDelayParam('divL', dL);
+      audio.setDelayParam('divR', dR);
+      K.delSend.setValue(parseFloat(randRange(0.14, 0.36).toFixed(2)), true);
+      K.delFeedback.setValue(parseFloat(randRange(0.24, 0.52).toFixed(2)), true);
+      K.delTone.setValue(Math.round(randRange(2200, 6200) / 100) * 100, true);
+    }
+
+    if (scope === 'full' || scope === 'mod') {
+      modEngine.clearAllRoutes();
+      const SAFE_MOD_TARGETS = [
+        'ringsBrightness', 'ringsStructure', 'ringsSend', 'ringsFeedback',
+        'cloudsPosition', 'cloudsTexture', 'cloudsSize', 'cloudsSend',
+        'reverbDamp', 'reverbSend', 'delayTone', 'delayFeedback',
+        'motionWarp', 'evolutionDrift', 'warmth', 'randTimbre'
+      ];
+      const used = new Set();
+      const pickUniqueTgt = () => {
+        for (let tries = 0; tries < 12; tries++) {
+          const t = randPick(SAFE_MOD_TARGETS);
+          if (!used.has(t)) { used.add(t); return t; }
+        }
+        return 'ringsBrightness';
+      };
+
+      // Assign 3 tasteful slow ambient Pigments routes across LFO 1, LFO 2, RND 1, and DENSITY
+      const srcPool = ['lfo1', 'lfo2', 'rnd1', 'density'];
+      for (let i = 0; i < 3; i++) {
+        const sId = srcPool[i];
+        const src = modEngine.getSource(sId);
+        if (src) {
+          src.enabled = true;
+          if (src.kind === 'lfo') {
+            src.divIndex = randPick([0, 1, 2, 3, 4]); // slow musical 4 Bar .. 1/2
+            src.wave = randPick(['sine', 'tri']);
+          } else if (src.kind === 'rnd') {
+            src.divIndex = randPick([1, 2, 4, 6]);
+            src.slew = parseFloat(randRange(0.60, 0.90).toFixed(2));
+          }
+        }
+        const depth = (Math.random() < 0.7 ? 1 : -1) * parseFloat(randRange(0.18, 0.44).toFixed(2));
+        modEngine.setRouteDepth(sId, pickUniqueTgt(), depth);
+      }
+      if (engine.shapes.some(s => s.isField)) {
+        modEngine.setRouteDepth('lfo2', 'orbitFields', 0.35);
+      }
+      refreshAllModUI();
+    }
+
+    syncNodeInspector();
+    renderOrbMidiGrid();
+    const labelMap = { full: 'Cosmic Roll', motion: 'Motion Rolled', sound: 'Sound & FX Rolled', mod: 'Mod Routes Rolled' };
+    showToast(`🎲 ${labelMap[scope] || 'Randomized'}!`);
+  }
+
+  if (btnRandomize) {
+    btnRandomize.addEventListener('click', () => {
+      if (randPopover) randPopover.classList.remove('open');
+      smartRandomize('full');
+    });
+  }
+  if (btnRandMenu && randPopover) {
+    btnRandMenu.addEventListener('click', (e) => {
+      e.stopPropagation();
+      randPopover.classList.toggle('open');
+    });
+    document.addEventListener('click', (e) => {
+      if (!randPopover.contains(e.target) && e.target !== btnRandMenu) {
+        randPopover.classList.remove('open');
+      }
+    });
+    randPopover.querySelectorAll('[data-rand]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        randPopover.classList.remove('open');
+        smartRandomize(btn.getAttribute('data-rand'));
+      });
     });
   }
 

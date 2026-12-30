@@ -11,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="icon.svg" />
   <link rel="apple-touch-icon" href="icon.svg" />
   <title>Polyrhythm — Kinetic Generative Instrument</title>
-  <link rel="stylesheet" href="styles.css?v=24" />
+  <link rel="stylesheet" href="styles.css?v=25" />
 </head>
 <body>
   <!-- Shared 3D Matte-Anodized Knob Gradients & Grounded Drop Shadow -->
@@ -51,6 +51,22 @@
         <button id="btnNextPreset" class="icon-btn" title="Next Preset">&rsaquo;</button>
         <button id="btnSavePreset" class="icon-btn preset-act-btn" title="Save / Export Preset">Save</button>
         <button id="btnDeletePreset" class="icon-btn preset-del-btn" title="Delete Selected User Preset" style="display:none">×</button>
+      </div>
+
+      <div class="rand-wrap" data-help="Smart Musical Randomizer: Click Dice for a curated relaxing full roll (locks BPM & Key by default), or click ▾ to roll just Motion, Sound/FX, or Mod Routes!">
+        <button id="btnRandomize" class="pill-btn rand-btn" title="Smart Musical Randomize (Full Cosmic Roll)">🎲</button>
+        <button id="btnRandMenu" class="pill-btn rand-caret" title="Randomizer Options & Section Rolls">▾</button>
+        <div id="randPopover" class="rand-popover">
+          <div class="rand-pop-hdr">Smart Randomizer</div>
+          <button class="rand-opt-btn" data-rand="full">🎲 Full Cosmic Roll</button>
+          <button class="rand-opt-btn" data-rand="motion">🌀 Roll Motion Only</button>
+          <button class="rand-opt-btn" data-rand="sound">🎹 Roll Sound &amp; FX</button>
+          <button class="rand-opt-btn" data-rand="mod">〰 Roll Mod Routes</button>
+          <div class="rand-pop-locks">
+            <label><input id="chkRandLockBpm" type="checkbox" checked /> Lock BPM</label>
+            <label><input id="chkRandLockKey" type="checkbox" checked /> Lock Key</label>
+          </div>
+        </div>
       </div>
 
       <div class="hud-sep"></div>
@@ -172,11 +188,12 @@
       <div class="dock-panels">
         <!-- TAB 1: APPARATUS -->
         <div class="tab-panel active" data-panel="apparatus">
-          <div id="modePills" class="mode-pills" data-help="Kinetic Mode: Choose how the orbs weave across the glowing Center Axis.">
+          <div id="modePills" class="mode-pills" data-help="Kinetic Mode: Choose from 8 mathematical & gravitational ways orbs weave across the glowing Center Axis.">
             <button class="mode-pill active" data-mode="pendulum">Pendulum</button>
             <button class="mode-pill" data-mode="gravity">Slingshot</button>
             <button class="mode-pill" data-mode="binary">Binary Star</button>
             <button class="mode-pill" data-mode="vortex">Tidal Well</button>
+            <button class="mode-pill" data-mode="rosette">Rose Petals</button>
             <button class="mode-pill" data-mode="infinity">Infinity ∞</button>
             <button class="mode-pill" data-mode="orbit">Orbitals</button>
             <button class="mode-pill" data-mode="wave">Wave Lanes</button>
@@ -369,13 +386,13 @@
     <div id="toast" class="toast"></div>
   </div>
 
-  <script src="audio.js?v=24"></script>
-  <script src="engine.js?v=24"></script>
-  <script src="modulators.js?v=24"></script>
-  <script src="knobs.js?v=24"></script>
-  <script src="presets.js?v=24"></script>
-  <script src="fractal.js?v=24"></script>
-  <script src="dock_art.js?v=24"></script>
-  <script src="ui.js?v=24"></script>
+  <script src="audio.js?v=25"></script>
+  <script src="engine.js?v=25"></script>
+  <script src="modulators.js?v=25"></script>
+  <script src="knobs.js?v=25"></script>
+  <script src="presets.js?v=25"></script>
+  <script src="fractal.js?v=25"></script>
+  <script src="dock_art.js?v=25"></script>
+  <script src="ui.js?v=25"></script>
 </body>
 </html>

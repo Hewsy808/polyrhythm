@@ -178,6 +178,95 @@ html, body {
   color: #fff;
 }
 
+/* Smart Musical Randomizer Split Pill & Popover */
+.rand-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.rand-btn {
+  padding: 5px 9px;
+  border-radius: 9px 0 0 9px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.rand-caret {
+  padding: 5px 6px;
+  border-radius: 0 9px 9px 0;
+  border-left: none;
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.rand-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 196px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(9, 14, 28, 0.96);
+  border: 1px solid rgba(125, 211, 252, 0.32);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(18px);
+  display: none;
+  flex-direction: column;
+  gap: 5px;
+  z-index: 45;
+}
+
+.rand-popover.open {
+  display: flex;
+}
+
+.rand-pop-hdr {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  padding: 2px 4px 3px 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.rand-opt-btn {
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.rand-opt-btn:hover {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #fff;
+}
+
+.rand-pop-locks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 1px 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.rand-pop-locks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
 /* Frosted-Glass Save Preset Modal */
 .preset-modal {
   position: absolute;
@@ -1204,12 +1293,11 @@ input[type="number"] {
   display: flex;
 }
 
-/* Mode Selector Pills (Recessed Beveled Glass Bay) */
+/* Mode Selector Pills (Crisp 4x2 Recessed Beveled Glass Bay) */
 .mode-pills {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(74px, auto));
   gap: 5px;
-  max-width: 325px;
   padding: 5px;
   border-radius: 11px;
   background: linear-gradient(180deg, rgba(4, 7, 16, 0.62) 0%, rgba(10, 16, 30, 0.48) 100%);
