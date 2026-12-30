@@ -1556,10 +1556,10 @@
     engine.sustain = p.sustain !== undefined ? p.sustain : 0.0;
     if (engine.harmony) {
       if (p.harmony) {
-        engine.harmony.deserialize(p.harmony);
+        engine.harmony.deserialize(p.harmony, engine.scaleName);
       } else {
         engine.harmony.enabled = false;
-        engine.harmony.keyDriftOffset = 0;
+        engine.harmony.setScaleContext(engine.scaleName);
         engine.harmony.lastEventMsg = '';
       }
     }
@@ -1863,10 +1863,12 @@
         engine.harmony.enabled = useProg;
         if (useProg) {
           const lanes = Object.keys(window.PolyHarmony.PROGRESSION_LANES);
-          engine.harmony.setLane(randPick(lanes));
+          engine.harmony.setLane(randPick(lanes), engine.scaleName);
           engine.harmony.stepBars = randPick([4, 8, 8, 16]);
           engine.harmony.evolve = parseFloat(randRange(0.24, 0.72).toFixed(2));
           engine.harmony.voiceLead = parseFloat(randRange(0.55, 0.85).toFixed(2));
+        } else {
+          engine.harmony.setScaleContext(engine.scaleName);
         }
       }
 
@@ -2104,8 +2106,12 @@
   scaleSelect.addEventListener('change', () => {
     engine.scaleName = scaleSelect.value;
     engine.rebuildOrbVoicing();
-    audio.setMusicalKey(engine.rootMidi, engine.scaleName);
+    if (engine.harmony) {
+      engine.harmony.setScaleContext(engine.scaleName);
+    }
+    syncAudioKeyToHarmony();
     renderOrbMidiGrid();
+    renderHarmonyLane();
   });
   rootSelect.addEventListener('change', () => {
     engine.rootMidi = parseInt(rootSelect.value, 10);
@@ -2146,6 +2152,7 @@
   function renderHarmonyLane() {
     if (!engine.harmony || !harmonyChordCards) return;
     const h = engine.harmony;
+    h.setScaleContext(engine.scaleName);
     const active = h.getActiveChord(engine.rootMidi, engine.scaleName);
 
     if (harmonyTabTag) {
@@ -2241,7 +2248,7 @@
   if (harmonyLaneSelect) {
     harmonyLaneSelect.addEventListener('change', () => {
       if (!engine.harmony) return;
-      engine.harmony.setLane(harmonyLaneSelect.value);
+      engine.harmony.setLane(harmonyLaneSelect.value, engine.scaleName);
       engine.harmony.enabled = true;
       engine.harmony.resetCycle(engine.beatPos);
       syncHarmonyControls();

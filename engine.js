@@ -814,7 +814,7 @@
       const startBeatPos = this.beatPos;
       const totalDeltaBeats = dtSec * beatsPerSec;
       if (this.harmony && this.harmony.enabled) {
-        this.harmony.update(this.beatPos, this.rootMidi);
+        this.harmony.update(this.beatPos, this.rootMidi, this.scaleName);
       }
       const subSteps = Math.max(2, Math.ceil(totalDeltaBeats / 0.008));
       const stepBeats = totalDeltaBeats / subSteps;
