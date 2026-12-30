@@ -118,6 +118,7 @@
       this.octaveSpan = 3.5; // Bottom (C2) -> Top (~F5/G5)
       this.pitchMode = 'bar'; // Default ON: 'bar' (True Scale bar keyboard) | 'orb' (each orb owns its note)
       this.useLogScale = true; // Toggleable faint logarithmic scale ticks & weighting!
+      this.tonalTilt = 0.0; // Bipolar register tilt: -1 (Bass Weight / tame highs) .. 0 (Balanced) .. +1 (Top Note Prominence)
 
       // Apparatus State — Default to Space Pendulum Wave!
       this.apparatus = 'pendulum';
@@ -1003,6 +1004,17 @@
                 scaleDegree
               );
 
+              // Apparatus Tonal Tilt (-1 = Bass Weight / tame busy highs, 0 = Balanced, +1 = High/Top Prominence)
+              const pitchNorm = Math.max(0, Math.min(1, (midiNote - this.rootMidi) / (this.octaveSpan * 12)));
+              const tiltPos = pitchNorm * 2 - 1; // -1 at bass root .. +1 at highest top note
+              const velTilt = Math.abs(this.tonalTilt) > 0.005
+                ? Math.pow(10, (this.tonalTilt * tiltPos * 6.0) / 20)
+                : 1.0;
+              const tiltedVel = Math.max(0.05, Math.min(1.0, rawVel * velTilt));
+              const tiltAudioGain = Math.abs(this.tonalTilt) > 0.005
+                ? Math.pow(10, (this.tonalTilt * tiltPos * 3.5) / 20)
+                : 1.0;
+
               shape.flash = 1.0;
               shape.beamEnergy = Math.min(2.6, (shape.beamEnergy || 0) + 0.36);
               orb.flash = 1.0;
@@ -1080,7 +1092,8 @@
                 orbNorm: this.orbCount > 1 ? orb.index / (this.orbCount - 1) : 0.5,
                 midiNote,
                 noteName: global.PolyAudio.midiToName(midiNote),
-                velocity: rawVel,
+                velocity: tiltedVel,
+                tiltAudioGain,
                 driftTimbre,
                 pan: Math.max(-0.85, Math.min(0.85, p1.x * 0.95)),
                 midiChannel: outChannel
@@ -1089,7 +1102,7 @@
               this.midiLog.unshift({
                 time: scheduledBeat.toFixed(2),
                 note: eventObj.noteName,
-                vel: Math.round(rawVel * 127),
+                vel: Math.round(tiltedVel * 127),
                 ch: outChannel,
                 source: shape.label === 'Center Axis' ? `Orb ${orb.index + 1}` : shape.label,
                 color: orb.color

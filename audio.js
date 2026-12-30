@@ -4,26 +4,25 @@
   'use strict';
 
   const SCALES = {
-    'Major':           [0, 2, 4, 5, 7, 9, 11],
-    'Natural Minor':   [0, 2, 3, 5, 7, 8, 10],
-    'Harmonic Minor':  [0, 2, 3, 5, 7, 8, 11],
-    'Melodic Minor':   [0, 2, 3, 5, 7, 9, 11],
-    'Major 9 (Lush)':  [0, 2, 4, 7, 11],
-    'Minor 9 (Lush)':  [0, 2, 3, 7, 10],
-    'Dorian':          [0, 2, 3, 5, 7, 9, 10],
-    'Lydian':          [0, 2, 4, 6, 7, 9, 11],
-    'Lydian Dominant': [0, 2, 4, 6, 7, 9, 10],
-    'Mixolydian':      [0, 2, 4, 5, 7, 9, 10],
-    'Phrygian':        [0, 1, 3, 5, 7, 8, 10],
-    'Phrygian Dom':    [0, 1, 4, 5, 7, 8, 10],
-    'Pentatonic Maj':  [0, 2, 4, 7, 9],
-    'Pentatonic Min':  [0, 3, 5, 7, 10],
-    'Blues':           [0, 3, 5, 6, 7, 10],
-    'Hirajoshi':       [0, 2, 3, 7, 8],
-    'In Sen':          [0, 1, 5, 7, 10],
-    'Kumoi':           [0, 2, 3, 7, 9],
-    'Whole Tone':      [0, 2, 4, 6, 8, 10],
-    'Chromatic':       [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    'Major 9 (Lush)':    [0, 2, 4, 7, 11],
+    'Minor 9 (Lush)':    [0, 2, 3, 7, 10],
+    'Minor 11 (Dream)':  [0, 2, 3, 5, 7, 10],
+    'Lydian 9 (Lush)':   [0, 2, 4, 6, 7, 11],
+    'Dorian 9 (Velvet)': [0, 2, 3, 7, 9, 10],
+    'Major 6/9 (Warm)':  [0, 2, 4, 7, 9, 11],
+    'Sus2 / 9 (Open)':   [0, 2, 7, 9],
+    'Sus4 / 11 (Float)': [0, 2, 5, 7, 10],
+    'Major Add9 (Pure)': [0, 2, 4, 7],
+    'Minor Add9 (Deep)': [0, 2, 3, 7],
+    'Natural Minor':     [0, 2, 3, 5, 7, 8, 10],
+    'Major':             [0, 2, 4, 5, 7, 9, 11],
+    'Dorian':            [0, 2, 3, 5, 7, 9, 10],
+    'Lydian':            [0, 2, 4, 6, 7, 9, 11],
+    'Mixolydian':        [0, 2, 4, 5, 7, 9, 10],
+    'Pentatonic Maj':    [0, 2, 4, 7, 9],
+    'Pentatonic Min':    [0, 3, 5, 7, 10],
+    'Kumoi':             [0, 2, 3, 7, 9],
+    'Hirajoshi':         [0, 2, 3, 7, 8]
   };
 
   const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -1022,9 +1021,10 @@
       const randPitchCents = shape.randPitch || 0;
       const randTimbreAmt = shape.randTimbre || 0;
 
-      // Expressive acoustic velocity response (soft ghost notes feel truly intimate; accents shine!)
+      // Expressive acoustic velocity response + Apparatus Tonal Tilt register weighting!
       const rawVel = Math.max(0.05, Math.min(1.0, evt.velocity));
-      const vel = Math.pow(rawVel, 1.38);
+      const tiltAudioGain = evt.tiltAudioGain !== undefined ? evt.tiltAudioGain : 1.0;
+      const vel = Math.max(0.025, Math.min(1.45, Math.pow(rawVel, 1.38) * tiltAudioGain));
       const pitchDetuneCents = (Math.random() * 2 - 1) * randPitchCents;
       const driftTimbre = evt.driftTimbre || 0;
       const timbreJitter = Math.max(-1, Math.min(1, (Math.random() * 2 - 1) * randTimbreAmt + driftTimbre));

@@ -38,6 +38,7 @@
     { id: 'phaseSpread',     label: 'Spread',          group: 'Apparatus' },
     { id: 'motionWarp',      label: 'Curve',           group: 'Apparatus' },
     { id: 'evolutionDrift',  label: 'Slow Drift',      group: 'Apparatus' },
+    { id: 'tonalTilt',       label: 'Tonal Tilt',      group: 'Apparatus' },
     { id: 'warmth',          label: 'Warmth',          group: 'Master' },
     // Node / Humanize
     { id: 'randVol',         label: 'Vel Rand',        group: 'Node' },

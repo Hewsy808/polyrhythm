@@ -1081,6 +1081,15 @@
     help: 'Slow Drift: Organic multi-bar breathing on swing arc, staggered phase sway, note dynamics, and synth timbre warmth (0% = rigid precision).',
     onInput: v => { engine.evolutionDrift = v; }
   });
+  K.tonalTilt = new window.PolyKnob(knobsApp, {
+    label: 'Tonal Tilt', min: -1, max: 1, step: 0.05, value: engine.tonalTilt, bipolar: true, accent: '#38bdf8', modTargetId: 'tonalTilt',
+    format: v => {
+      const p = Math.round(v * 100);
+      return p === 0 ? 'Balanced' : (p > 0 ? `+${p}% High` : `${p}% Bass`);
+    },
+    help: 'Tonal Tilt: Balances volume & MIDI velocity across the pitch register — tilt down (-Bass) to give lower bass notes more weight and tame rushing high notes; tilt up (+High) for sparkling top-note prominence!',
+    onInput: v => { engine.tonalTilt = v; }
+  });
   K.warmth = new window.PolyKnob(knobsApp, {
     label: 'Warmth', min: 0, max: 1, step: 0.02, value: audio.warmth, accent: '#fbbf24', modTargetId: 'warmth',
     format: v => `${Math.round(v * 100)}%`,
@@ -1411,6 +1420,7 @@
       consonanceWeight: engine.consonanceWeight,
       harmonicDrift: engine.harmonicDrift,
       evolutionDrift: K.slowDrift.value,
+      tonalTilt: K.tonalTilt.value,
       warmth: K.warmth.value,
       orbChannels: engine.orbs.map(o => o.midiChannel || 1),
       orbNoteShifts: engine.orbs.map(o => o.noteShiftDeg || 0),
@@ -1507,6 +1517,7 @@
     engine.consonanceWeight = p.consonanceWeight !== undefined ? p.consonanceWeight : 0.75;
     engine.harmonicDrift = p.harmonicDrift !== undefined ? p.harmonicDrift : 0.30;
     engine.evolutionDrift = p.evolutionDrift !== undefined ? p.evolutionDrift : 0.25;
+    engine.tonalTilt = p.tonalTilt !== undefined ? p.tonalTilt : 0.0;
 
     setApparatusMode(p.apparatus || 'pendulum');
 
@@ -1540,6 +1551,7 @@
     K.harmony.setValue(engine.consonanceWeight, false);
     K.harmDrift.setValue(engine.harmonicDrift, false);
     K.slowDrift.setValue(engine.evolutionDrift, false);
+    K.tonalTilt.setValue(engine.tonalTilt, false);
     if (p.warmth !== undefined) K.warmth.setValue(p.warmth, true);
 
     if (p.pigmentsMod) {
@@ -1744,12 +1756,19 @@
   const randRange = (a, b) => a + Math.random() * (b - a);
 
   function smartRandomize(scope) {
-    const lockBpm = !chkRandLockBpm || chkRandLockBpm.checked;
-    const lockKey = !chkRandLockKey || chkRandLockKey.checked;
+    const lockBpm = !!(chkRandLockBpm && chkRandLockBpm.checked);
+    const lockKey = !!(chkRandLockKey && chkRandLockKey.checked);
 
     const LUSH_SCALES = [
-      'Natural Minor', 'Dorian', 'Lydian', 'Major 9 (Lush)',
-      'Minor 9 (Lush)', 'Pentatonic Maj', 'Pentatonic Min', 'Hirajoshi', 'Major'
+      'Major 9 (Lush)', 'Major 9 (Lush)',
+      'Minor 9 (Lush)', 'Minor 9 (Lush)',
+      'Minor 11 (Dream)', 'Minor 11 (Dream)',
+      'Lydian 9 (Lush)', 'Lydian 9 (Lush)',
+      'Dorian 9 (Velvet)', 'Dorian 9 (Velvet)',
+      'Major 6/9 (Warm)', 'Sus2 / 9 (Open)', 'Sus4 / 11 (Float)',
+      'Major Add9 (Pure)', 'Minor Add9 (Deep)',
+      'Natural Minor', 'Dorian', 'Lydian', 'Major',
+      'Pentatonic Maj', 'Pentatonic Min', 'Kumoi', 'Hirajoshi'
     ];
     const LUSH_VOICES = [
       'warmfm', 'lush', 'prophet', 'kalimba', 'feltpiano',
@@ -1783,6 +1802,7 @@
       engine.consonanceWeight = parseFloat(randRange(0.55, 0.90).toFixed(2));
       engine.harmonicDrift = parseFloat(randRange(0.0, 0.40).toFixed(2));
       engine.evolutionDrift = parseFloat(randRange(0.10, 0.55).toFixed(2));
+      engine.tonalTilt = parseFloat(randRange(-0.35, 0.20).toFixed(2));
 
       setApparatusMode(mode);
       if (engine.shapes[0]) engine.shapes[0].synthType = prevVoice;
@@ -1807,6 +1827,7 @@
       K.harmony.setValue(engine.consonanceWeight, false);
       K.harmDrift.setValue(engine.harmonicDrift, false);
       K.slowDrift.setValue(engine.evolutionDrift, false);
+      K.tonalTilt.setValue(engine.tonalTilt, false);
     }
 
     if (scope === 'full' || scope === 'sound') {
@@ -1871,7 +1892,7 @@
         'ringsBrightness', 'ringsStructure', 'ringsSend', 'ringsFeedback',
         'cloudsPosition', 'cloudsTexture', 'cloudsSize', 'cloudsSend',
         'reverbDamp', 'reverbSend', 'delayTone', 'delayFeedback',
-        'motionWarp', 'evolutionDrift', 'warmth', 'randTimbre'
+        'motionWarp', 'evolutionDrift', 'tonalTilt', 'warmth', 'randTimbre'
       ];
       const used = new Set();
       const pickUniqueTgt = () => {
@@ -2133,6 +2154,7 @@
     phaseSpread:     { knob: () => K.phaseSpread,   min: 0.25, max: 2.0,   apply: v => { engine.phaseSpread = v; } },
     motionWarp:      { knob: () => K.motionWarp,    min: -1,   max: 1,     apply: v => { engine.motionWarp = v; } },
     evolutionDrift:  { knob: () => K.slowDrift,     min: 0,    max: 1,     apply: v => { engine.evolutionDrift = v; } },
+    tonalTilt:       { knob: () => K.tonalTilt,     min: -1,   max: 1,     apply: v => { engine.tonalTilt = v; } },
     warmth:          { knob: () => K.warmth,        min: 0,    max: 1,     apply: v => audio.setWarmth(v) },
     randVol:         { knob: () => K.randVol,       min: 0,    max: 1.0,   apply: v => { const s = engine.getSelectedShape(); if (s && !s.isField) s.randVol = v; } },
     randPitch:       { knob: () => K.randPitch,     min: 0,    max: 100,   apply: v => { const s = engine.getSelectedShape(); if (s && !s.isField) s.randPitch = Math.round(v); } },
