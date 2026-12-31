@@ -605,32 +605,130 @@
       this.cloudsFbGain.gain.value = this.cloudsParams.feedback;
 
       // Stereo ring-buffer recorder node (silent passthrough; grains output via cloudsOutBus)
-      const cap = this.ctx.createScriptProcessor(2048, 2, 2);
       const silentSink = this.ctx.createGain();
       silentSink.gain.value = 0.0;
+      this.cloudsSilentSink = silentSink;
 
-      cap.onaudioprocess = (ev) => {
+      this.voiceBus.connect(this.cloudsSendGain);
+      this.cloudsSendGain.connect(this.cloudsInputMix);
+
+      const writeChunkToRing = (inL, inR, alreadySoftClipped) => {
         if (this.cloudsParams.freeze) return;
-        const inL = ev.inputBuffer.getChannelData(0);
-        const inR = ev.inputBuffer.getChannelData(1);
         const len = this.cloudsRingLen;
         let wp = this.cloudsWritePos;
-        for (let i = 0; i < inL.length; i++) {
-          // Gentle soft-clip protection inside the recording buffer
-          this.cloudsRingL[wp] = Math.tanh(inL[i]);
-          this.cloudsRingR[wp] = Math.tanh(inR[i]);
-          wp++;
-          if (wp >= len) wp = 0;
+        if (alreadySoftClipped) {
+          for (let i = 0; i < inL.length; i++) {
+            this.cloudsRingL[wp] = inL[i];
+            this.cloudsRingR[wp] = inR[i];
+            wp++;
+            if (wp >= len) wp = 0;
+          }
+        } else {
+          for (let i = 0; i < inL.length; i++) {
+            // Gentle soft-clip protection inside the recording buffer
+            this.cloudsRingL[wp] = Math.tanh(inL[i]);
+            this.cloudsRingR[wp] = Math.tanh(inR[i]);
+            wp++;
+            if (wp >= len) wp = 0;
+          }
         }
         this.cloudsWritePos = wp;
       };
 
-      this.cloudsCaptureNode = cap;
-      this.voiceBus.connect(this.cloudsSendGain);
-      this.cloudsSendGain.connect(this.cloudsInputMix);
-      this.cloudsInputMix.connect(cap);
-      cap.connect(silentSink);
-      silentSink.connect(this.ctx.destination);
+      const attachLegacyCapture = () => {
+        if (typeof this.ctx.createScriptProcessor !== 'function') return;
+        try {
+          const cap = this.ctx.createScriptProcessor(2048, 2, 2);
+          cap.onaudioprocess = (ev) => {
+            writeChunkToRing(
+              ev.inputBuffer.getChannelData(0),
+              ev.inputBuffer.getChannelData(1),
+              false
+            );
+          };
+          this.cloudsCaptureNode = cap;
+          this.cloudsInputMix.connect(cap);
+          cap.connect(silentSink);
+          silentSink.connect(this.ctx.destination);
+        } catch (err) {
+          console.warn('Clouds capture fallback unavailable:', err);
+        }
+      };
+
+      const attachWorkletNode = () => {
+        const node = new AudioWorkletNode(this.ctx, 'clouds-capture-processor', {
+          numberOfInputs: 1,
+          numberOfOutputs: 1,
+          outputChannelCount: [2]
+        });
+        node.port.onmessage = (ev) => {
+          const data = ev.data;
+          if (data && data.l && data.r) {
+            writeChunkToRing(data.l, data.r, true);
+          }
+        };
+        this.cloudsCaptureNode = node;
+        this.cloudsInputMix.connect(node);
+        node.connect(silentSink);
+        silentSink.connect(this.ctx.destination);
+      };
+
+      if (this.ctx.audioWorklet && typeof AudioWorkletNode === 'function') {
+        this.ctx.audioWorklet.addModule('clouds-worklet.js?v=34')
+          .then(attachWorkletNode)
+          .catch(() => {
+            // Fallback to inline Blob URL if external worklet file cannot be loaded
+            try {
+              const workletCode = `
+                class CloudsCaptureProcessor extends AudioWorkletProcessor {
+                  constructor() {
+                    super();
+                    this._chunkSize = 2048;
+                    this._bufL = new Float32Array(this._chunkSize);
+                    this._bufR = new Float32Array(this._chunkSize);
+                    this._pos = 0;
+                  }
+                  process(inputs) {
+                    const input = inputs[0];
+                    if (!input || input.length === 0) return true;
+                    const inL = input[0];
+                    const inR = input.length > 1 ? input[1] : inL;
+                    if (!inL) return true;
+                    for (let i = 0; i < inL.length; i++) {
+                      this._bufL[this._pos] = Math.tanh(inL[i]);
+                      this._bufR[this._pos] = Math.tanh(inR[i]);
+                      this._pos++;
+                      if (this._pos >= this._chunkSize) {
+                        const outL = this._bufL;
+                        const outR = this._bufR;
+                        this.port.postMessage({ l: outL, r: outR }, [outL.buffer, outR.buffer]);
+                        this._bufL = new Float32Array(this._chunkSize);
+                        this._bufR = new Float32Array(this._chunkSize);
+                        this._pos = 0;
+                      }
+                    }
+                    return true;
+                  }
+                }
+                registerProcessor('clouds-capture-processor', CloudsCaptureProcessor);
+              `;
+              const blobUrl = URL.createObjectURL(new Blob([workletCode], { type: 'application/javascript' }));
+              this.ctx.audioWorklet.addModule(blobUrl)
+                .then(() => {
+                  URL.revokeObjectURL(blobUrl);
+                  attachWorkletNode();
+                })
+                .catch(() => {
+                  URL.revokeObjectURL(blobUrl);
+                  attachLegacyCapture();
+                });
+            } catch (_) {
+              attachLegacyCapture();
+            }
+          });
+      } else {
+        attachLegacyCapture();
+      }
 
       // Clouds output -> Master Limiter + Feedback loop
       this.cloudsOutBus.connect(this.limiter);
