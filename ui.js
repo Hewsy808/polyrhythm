@@ -876,16 +876,25 @@
   // Main 60fps Animation & Sample-Accurate AudioContext-Locked Scheduler Loop
   // =========================================================================
   let lastFrameMs = performance.now();
-  const clockAnchor = { valid: false, audioOrigin: 0, beatOrigin: 0, lastAudioNow: 0 };
+  const clockAnchor = {
+    valid: false,
+    audioOrigin: 0,
+    beatOrigin: 0,
+    lastAudioNow: 0,
+    stalledSec: 0,
+    stallNotified: false
+  };
 
   function reanchorAudioClock() {
     if (audio.ctx && audio.ctx.state === 'running') {
       clockAnchor.audioOrigin = audio.ctx.currentTime;
       clockAnchor.beatOrigin = engine.beatPos;
       clockAnchor.lastAudioNow = audio.ctx.currentTime;
+      clockAnchor.stalledSec = 0;
       clockAnchor.valid = true;
     } else {
       clockAnchor.valid = false;
+      clockAnchor.stalledSec = 0;
     }
   }
 
@@ -929,27 +938,53 @@
       const audioRunning = !!(audio.ctx && audio.ctx.state === 'running');
       const audioNow = audioRunning ? audio.ctx.currentTime : 0;
 
-      // Drive engine step delta directly from AudioContext.currentTime when running & playing
-      // so beatPos and WebAudio scheduled times NEVER drift apart (0ms quantization flam!)
+      // Drive engine step delta directly from AudioContext.currentTime when running & advancing
+      // so beatPos and WebAudio scheduled times NEVER drift apart (0ms quantization flam!).
+      // On PCs with no active audio output device (e.g. work PCs / RDP / muted audio driver),
+      // AudioContext.state can report 'running' while currentTime stays stuck at 0 — detect
+      // that stall after 120ms and fall back cleanly to rafDt so playback never freezes!
       let stepDt = rafDt;
       if (engine.playing && audioRunning) {
         if (!clockAnchor.valid) {
-          reanchorAudioClock();
-          stepDt = 0.001;
+          if (audioNow > clockAnchor.lastAudioNow || clockAnchor.stalledSec === 0) {
+            reanchorAudioClock();
+            stepDt = 0.001;
+          } else {
+            // Audio hardware clock is still stalled — keep driving playback smoothly with rafDt
+            stepDt = rafDt;
+          }
         } else {
           const audioDt = audioNow - clockAnchor.lastAudioNow;
-          if (audioDt >= 0 && audioDt <= 0.12) {
+          if (audioDt > 0 && audioDt <= 0.12) {
+            clockAnchor.stalledSec = 0;
+            clockAnchor.stallNotified = false;
             stepDt = audioDt;
+            clockAnchor.lastAudioNow = audioNow;
+          } else if (audioDt === 0) {
+            clockAnchor.stalledSec += rafDt;
+            if (clockAnchor.stalledSec >= 0.12) {
+              clockAnchor.valid = false;
+              stepDt = rafDt;
+              if (!clockAnchor.stallNotified) {
+                clockAnchor.stallNotified = true;
+                showToast('No active PC audio output detected — check speakers/headphones (running visual clock)');
+              }
+            } else {
+              // High-refresh monitor sub-quantum frame: wait briefly for next audio quantum
+              stepDt = 0;
+            }
           } else {
             // Tab was backgrounded or resumed: re-anchor cleanly without a giant jump
+            clockAnchor.stalledSec = 0;
             stepDt = Math.min(0.04, rafDt);
             clockAnchor.audioOrigin = audioNow - stepDt;
             clockAnchor.beatOrigin = engine.beatPos;
+            clockAnchor.lastAudioNow = audioNow;
           }
-          clockAnchor.lastAudioNow = audioNow;
         }
       } else {
         clockAnchor.valid = false;
+        clockAnchor.stalledSec = 0;
       }
 
       // Step Pigments Multi-Source Modulators & apply stacked live modulation cleanly over base knob values

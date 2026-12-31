@@ -171,7 +171,14 @@
         return this.ctx.state;
       }
       const AC = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AC();
+      if (!AC) return 'unsupported';
+      try {
+        this.ctx = new AC();
+      } catch (err) {
+        console.warn('AudioContext failed to initialize:', err);
+        this.ctx = null;
+        return 'error';
+      }
 
       // Master dynamics limiter
       this.limiter = this.ctx.createDynamicsCompressor();
