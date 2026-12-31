@@ -535,7 +535,6 @@ input[type="number"] {
   background: rgba(30, 41, 59, 0.88);
   border-color: rgba(125, 211, 252, 0.45);
   color: #fff;
-  transform: translateX(2px);
 }
 
 .tool-dot {
@@ -1385,7 +1384,6 @@ input[type="number"] {
 
 .orb-ch-chip:hover {
   border-color: rgba(244, 114, 182, 0.55);
-  transform: translateY(-1px);
 }
 
 .orb-ch-top {
@@ -1713,18 +1711,30 @@ input[type="number"] {
   border-right: 1px solid rgba(148, 163, 184, 0.16);
 }
 
-/* 1-Line Live Hover-Help Ticker */
+/* 1-Line Live Hover-Help Ticker (fixed height so hovering controls never shifts the bottom dock) */
 .help-ticker {
-  padding: 5px 16px;
+  padding: 0 16px;
   background: rgba(2, 6, 23, 0.68);
   border-top: 1px solid rgba(148, 163, 184, 0.12);
   font-size: 11px;
+  line-height: 28px;
   color: #94a3b8;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 26px;
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+  overflow: hidden;
+}
+
+#helpText {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .help-ticker.active #helpText {
@@ -1732,6 +1742,7 @@ input[type="number"] {
 }
 
 .help-shortcut {
+  flex: 0 0 auto;
   font-size: 10px;
   color: #64748b;
   white-space: nowrap;
@@ -1881,7 +1892,6 @@ input[type="number"] {
 .chord-card:hover {
   border-color: rgba(52, 211, 153, 0.55);
   background: linear-gradient(180deg, rgba(22, 36, 58, 0.86) 0%, rgba(12, 20, 38, 0.92) 100%);
-  transform: translateY(-1px);
 }
 
 .chord-card.disabled-lane {
@@ -2057,8 +2067,12 @@ input[type="number"] {
   }
 
   .help-ticker {
-    padding: 4px 10px;
+    padding: 0 10px;
     font-size: 10px;
+    height: 24px;
+    min-height: 24px;
+    max-height: 24px;
+    line-height: 24px;
   }
   .help-shortcut { display: none; }
 }
